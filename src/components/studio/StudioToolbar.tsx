@@ -1,0 +1,1170 @@
+"use client";
+
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import Link from "next/link";
+import {
+  BookOpen,
+  Cookie,
+  Download,
+  Hand,
+  ImagePlus,
+  LayoutGrid,
+  Mail,
+  MoreHorizontal,
+  PenTool,
+  Play,
+  QrCode,
+  RectangleVertical,
+  RotateCcw,
+  Rows3,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  CARD_FONT_OPTIONS,
+  CARD_TEXT_PRESETS,
+  type CardPayload,
+  type GiftCardInsert,
+} from "@/lib/cardState";
+import type { SaveConsentState } from "@/lib/workspaceStorage";
+import type { CardTheme } from "@/themes/types";
+import type { GuideStyle } from "./PencilCanvas";
+
+const GUIDE_LABELS: Record<GuideStyle, string> = {
+  lined: "Ruled",
+  calligraphy: "Script",
+  dots: "Dots",
+  off: "No Lines",
+};
+
+export type ComposeViewOption = "envelope" | "cover" | "spread";
+
+interface StudioTopBarProps {
+  homeHref?: string;
+  viewerHref: string;
+  viewMode: ComposeViewOption;
+  onChangeViewMode: (view: ComposeViewOption) => void;
+  themes: CardTheme[];
+  selectedThemeId: string;
+  onSelectTheme: (themeId: string) => void;
+  palmRejection: boolean;
+  onTogglePalmRejection: () => void;
+  guideStyle: GuideStyle;
+  onCycleGuideStyle: () => void;
+  isSynced?: boolean;
+  elevateForTip?: boolean;
+  saveConsent?: SaveConsentState;
+  onEnableSaveConsent?: () => void;
+  onResetDraft?: () => void;
+  onExportBackup?: () => void;
+  onOpenCover: () => void;
+  onOpenQr: () => void;
+}
+
+export function StudioTopBar({
+  homeHref = "/",
+  viewerHref,
+  viewMode,
+  onChangeViewMode,
+  themes,
+  selectedThemeId,
+  onSelectTheme,
+  palmRejection,
+  onTogglePalmRejection,
+  guideStyle,
+  onCycleGuideStyle,
+  isSynced = false,
+  elevateForTip = false,
+  saveConsent = "accepted",
+  onEnableSaveConsent,
+  onResetDraft,
+  onExportBackup,
+  onOpenCover,
+  onOpenQr,
+}: StudioTopBarProps) {
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const publicThemes = themes.filter((t) => !t.isPrivate);
+  const privateThemes = themes.filter((t) => t.isPrivate);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (
+        toolsMenuRef.current &&
+        !toolsMenuRef.current.contains(ev.target as Node)
+      ) {
+        setToolsOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [toolsOpen]);
+
+  return (
+    <header
+      className={`${
+        elevateForTip ? "z-50" : "z-30"
+      } flex w-full max-w-[920px] select-none flex-wrap items-center justify-center gap-2 px-3 pt-2.5`}
+    >
+      {/* 1. Gallery Home (zero back arrows) */}
+      <Link
+        href={homeHref}
+        data-my-cards-link="true"
+        title="My Cards"
+        className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/78 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-sm backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-neutral-900/78 dark:text-neutral-100"
+      >
+        <LayoutGrid className="h-3.5 w-3.5" />
+        <span>My Cards</span>
+      </Link>
+
+      {/* 2. Surface Switcher: Envelope | Cover | Inside */}
+      <nav
+        aria-label="Card views"
+        data-compose-views="true"
+        className="inline-flex items-center gap-0.5 rounded-full border border-white/25 bg-white/78 p-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/78"
+      >
+        {(
+          [
+            { id: "envelope", label: "Envelope", icon: Mail },
+            { id: "cover", label: "Cover", icon: RectangleVertical },
+            { id: "spread", label: "Inside", icon: BookOpen },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = viewMode === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              data-compose-view={item.id}
+              onClick={() => onChangeViewMode(item.id)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                active
+                  ? "bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900"
+                  : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* 3. Secondary Studio Tools Menu */}
+      <div ref={toolsMenuRef} className="relative">
+        <button
+          type="button"
+          data-studio-tools-btn="true"
+          aria-label="More studio tools"
+          aria-expanded={toolsOpen}
+          onClick={() => setToolsOpen((o) => !o)}
+          className={`relative flex h-8 w-8 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
+            toolsOpen
+              ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+              : "border-white/25 bg-white/78 text-neutral-700 hover:bg-white dark:border-white/15 dark:bg-neutral-900/78 dark:text-neutral-200"
+          }`}
+        >
+          <MoreHorizontal className="h-4 w-4" />
+          {isSynced && (
+            <span
+              aria-label="Live sync active"
+              className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-500"
+            />
+          )}
+        </button>
+
+        {toolsOpen && (
+          <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-black/10 bg-white/95 p-2 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95">
+            <div className="px-2 py-1.5">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                Card Theme
+              </label>
+              <select
+                aria-label="Select card theme"
+                value={selectedThemeId}
+                onChange={(e) => {
+                  onSelectTheme(e.target.value);
+                  setToolsOpen(false);
+                }}
+                className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+              >
+                <optgroup label="Public Themes">
+                  {publicThemes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+                {privateThemes.length > 0 && (
+                  <optgroup label="Private Collection">
+                    {privateThemes.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+
+            <div className="my-1 border-t border-black/8 dark:border-white/10" />
+
+            {viewMode === "cover" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenCover();
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <ImagePlus className="h-3.5 w-3.5 text-neutral-500" />
+                  <span>Cover Photo</span>
+                </span>
+              </button>
+            )}
+
+            {viewMode === "spread" && (
+              <>
+                <button
+                  type="button"
+                  data-cycle-guides="true"
+                  onClick={onCycleGuideStyle}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Rows3 className="h-3.5 w-3.5 text-neutral-500" />
+                    <span>Writing Guides</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                    {GUIDE_LABELS[guideStyle]}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onTogglePalmRejection}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {palmRejection ? (
+                      <PenTool className="h-3.5 w-3.5 text-amber-500" />
+                    ) : (
+                      <Hand className="h-3.5 w-3.5 text-neutral-500" />
+                    )}
+                    <span>Input Mode</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                    {palmRejection ? "Pencil Only" : "Touch + Pen"}
+                  </span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              data-open-qr="true"
+              onClick={() => {
+                setToolsOpen(false);
+                onOpenQr();
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+            >
+              <span className="inline-flex items-center gap-2">
+                <QrCode className="h-3.5 w-3.5 text-neutral-500" />
+                <span>Pair iPad</span>
+              </span>
+              {isSynced && (
+                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Synced
+                </span>
+              )}
+            </button>
+
+            {onExportBackup && (
+              <button
+                type="button"
+                data-export-card-backup="true"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onExportBackup();
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Download className="h-3.5 w-3.5 text-neutral-500" />
+                  <span>Export Backup (.json)</span>
+                </span>
+              </button>
+            )}
+
+            {saveConsent !== "accepted" && onEnableSaveConsent && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onEnableSaveConsent();
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Cookie className="h-3.5 w-3.5" />
+                  <span>Enable Local Save</span>
+                </span>
+              </button>
+            )}
+
+            {onResetDraft && (
+              <>
+                <div className="my-1 border-t border-black/8 dark:border-white/10" />
+                <button
+                  type="button"
+                  data-new-card="true"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onResetDraft();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Start Fresh Blank Card</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Interactive 3D Preview */}
+      <Link
+        href={viewerHref}
+        data-view-card-link="true"
+        className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+      >
+        <Play className="h-3 w-3 fill-current" />
+        <span>Preview</span>
+      </Link>
+    </header>
+  );
+}
+
+interface StudioBottomTextDockProps {
+  payload: CardPayload;
+  activeTheme: CardTheme;
+  onUpdate: (patch: Partial<CardPayload>) => void;
+  onDone: () => void;
+}
+
+export function StudioBottomTextDock({
+  payload,
+  activeTheme,
+  onUpdate,
+  onDone,
+}: StudioBottomTextDockProps) {
+  const activeFontId = payload.fontFamily ?? "sf-serif";
+
+  return (
+    <div
+      data-text-dock="true"
+      className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-5"
+    >
+      <div className="pointer-events-auto flex max-w-[96vw] flex-col gap-2 rounded-3xl border border-white/25 bg-white/85 px-4 py-2.5 shadow-[0_16px_44px_rgba(0,0,0,0.34)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/85">
+        {/* Font Picker Strip */}
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            Font
+          </span>
+          {CARD_FONT_OPTIONS.map((f) => {
+            const selected = activeFontId === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                data-font-choice={f.id}
+                aria-pressed={selected}
+                onClick={() => onUpdate({ fontFamily: f.id })}
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium transition ${
+                  selected
+                    ? "bg-neutral-900 text-white shadow-sm dark:bg-white dark:text-neutral-900"
+                    : "bg-black/6 text-neutral-700 hover:bg-black/10 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15"
+                }`}
+                style={{ fontFamily: f.family }}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Presets + Optional Variant + Done */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 pt-2 dark:border-white/10">
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              Preset
+            </span>
+            {CARD_TEXT_PRESETS.map((preset) => {
+              const isMatch = payload.greetingHeadline === preset.headline;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-text-preset={preset.id}
+                  onClick={() =>
+                    onUpdate({
+                      greetingHeadline: preset.headline,
+                      greetingBody: preset.body,
+                      signature: preset.signature,
+                      fontFamily: preset.fontFamily,
+                    })
+                  }
+                  className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    isMatch
+                      ? "border-[#b91c1c] bg-[#b91c1c]/12 text-[#b91c1c] dark:border-[#f87171] dark:text-[#fca5a5]"
+                      : "border-black/10 bg-black/4 text-neutral-700 hover:bg-black/8 dark:border-white/12 dark:bg-white/8 dark:text-neutral-200"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+
+            {activeTheme.variants && activeTheme.variants.length > 0 && (
+              <select
+                aria-label="Scene variant"
+                value={payload.variantId ?? activeTheme.variants[0].id}
+                onChange={(e) => onUpdate({ variantId: e.target.value })}
+                className="ml-1 rounded-full border border-black/12 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-neutral-800 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+              >
+                {activeTheme.variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <button
+            type="button"
+            data-text-dock-done="true"
+            onClick={onDone}
+            className="ml-auto shrink-0 rounded-full bg-neutral-900 px-3.5 py-1 text-[11px] font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface CardDetailsModalProps {
+  open: boolean;
+  onClose: () => void;
+  themes: CardTheme[];
+  payload: CardPayload;
+  onSelectTheme: (themeId: string) => void;
+  onUpdate: (patch: Partial<CardPayload>) => void;
+}
+
+export function CardDetailsModal({
+  open,
+  onClose,
+  themes,
+  payload,
+  onSelectTheme,
+  onUpdate,
+}: CardDetailsModalProps) {
+  if (!open) return null;
+
+  const activeTheme = themes.find((t) => t.id === payload.themeId) ?? themes[0];
+  const publicThemes = themes.filter((t) => !t.isPrivate);
+  const privateThemes = themes.filter((t) => t.isPrivate);
+
+  const activeFontId = payload.fontFamily ?? "sf-serif";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/25 bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+              Card Text &amp; Fonts
+            </h2>
+            <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+              Choose a preset, font, or customize your message.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close card text modal"
+            className="rounded-full p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3.5 text-sm">
+          {/* Quick Message Presets */}
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Message Presets
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {CARD_TEXT_PRESETS.map((preset) => {
+                const isMatch = payload.greetingHeadline === preset.headline;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-text-preset={preset.id}
+                    onClick={() =>
+                      onUpdate({
+                        greetingHeadline: preset.headline,
+                        greetingBody: preset.body,
+                        signature: preset.signature,
+                        fontFamily: preset.fontFamily,
+                      })
+                    }
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                      isMatch
+                        ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                        : "border-black/10 bg-black/5 text-neutral-700 hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:text-neutral-200"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Font Picker */}
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Font
+            </span>
+            <div className="grid grid-cols-4 gap-2">
+              {CARD_FONT_OPTIONS.map((f) => {
+                const selected = activeFontId === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    data-font-choice={f.id}
+                    aria-pressed={selected}
+                    onClick={() => onUpdate({ fontFamily: f.id })}
+                    className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-center transition ${
+                      selected
+                        ? "border-[#b91c1c] bg-[#b91c1c]/10 text-[#b91c1c] dark:border-[#f87171] dark:text-[#fca5a5]"
+                        : "border-black/10 bg-white/80 text-neutral-800 hover:bg-black/5 dark:border-white/12 dark:bg-white/5 dark:text-neutral-200"
+                    }`}
+                  >
+                    <span className="text-base leading-none" style={{ fontFamily: f.family }}>
+                      {f.sample}
+                    </span>
+                    <span className="whitespace-nowrap text-[10.5px] font-medium">{f.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Card Theme
+            </label>
+            <select
+              value={payload.themeId}
+              onChange={(e) => onSelectTheme(e.target.value)}
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+            >
+              <optgroup label="Public Themes">
+                {publicThemes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </optgroup>
+              {privateThemes.length > 0 && (
+                <optgroup label="Private Collection">
+                  {privateThemes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            {activeTheme?.description && (
+              <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                {activeTheme.description}
+              </p>
+            )}
+          </div>
+
+          {activeTheme?.variants && activeTheme.variants.length > 0 && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                Scene Variant
+              </label>
+              <select
+                value={payload.variantId ?? activeTheme.variants[0].id}
+                onChange={(e) => onUpdate({ variantId: e.target.value })}
+                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              >
+                {activeTheme.variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {activeTheme?.interactiveProps?.hasDigitalGiftSlot && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                Digital Gift Link or Code (Inside Pocket)
+              </label>
+              <input
+                type="text"
+                value={payload.giftSlotText ?? ""}
+                onChange={(e) => onUpdate({ giftSlotText: e.target.value })}
+                placeholder="https://... or GIFT-CODE-2026"
+                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Recipient Name
+            </label>
+            <input
+              type="text"
+              value={payload.recipient}
+              onChange={(e) => onUpdate({ recipient: e.target.value })}
+              placeholder="Recipient name"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Headline
+            </label>
+            <input
+              type="text"
+              value={payload.greetingHeadline}
+              onChange={(e) => onUpdate({ greetingHeadline: e.target.value })}
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Message
+            </label>
+            <textarea
+              rows={3}
+              value={payload.greetingBody}
+              onChange={(e) => onUpdate({ greetingBody: e.target.value })}
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Signature
+            </label>
+            <textarea
+              rows={2}
+              value={payload.signature}
+              onChange={(e) => onUpdate({ signature: e.target.value })}
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div className="mt-5 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full bg-neutral-900 px-5 py-2 text-xs font-semibold text-white dark:bg-white dark:text-neutral-900"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface QrPairingModalProps {
+  open: boolean;
+  onClose: () => void;
+  lanIp: string;
+  onChangeLanIp: (ip: string) => void;
+  qrDataUrl: string;
+  pairUrl: string;
+  isSynced?: boolean;
+  showLanOverride?: boolean;
+}
+
+export function QrPairingModal({
+  open,
+  onClose,
+  lanIp,
+  onChangeLanIp,
+  qrDataUrl,
+  pairUrl,
+  isSynced = false,
+  showLanOverride = true,
+}: QrPairingModalProps) {
+  if (!open) return null;
+
+  return (
+    <div
+      data-qr-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-3xl border border-white/25 bg-white/95 p-5 text-center shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
+      >
+        <div className="mb-3 flex items-center justify-between text-left">
+          <div>
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+              Open on iPad
+            </h2>
+            <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+              Scan with your iPad Camera to draw with Apple Pencil.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close QR modal"
+            className="rounded-full p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-300">
+          {isSynced
+            ? "Live sync active — Apple Pencil strokes appear here automatically."
+            : "Preparing live sync session…"}
+        </p>
+
+        <div className="mx-auto mb-3 flex h-48 w-48 items-center justify-center rounded-2xl bg-white p-2 shadow-inner">
+          {qrDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={qrDataUrl} alt="QR code to open /compose on iPad" className="h-44 w-44" />
+          ) : (
+            <span className="text-xs text-neutral-400">Generating QR…</span>
+          )}
+        </div>
+
+        {showLanOverride && (
+          <div className="mb-3 text-left">
+            <label className="mb-1 block text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+              Local Network IP
+            </label>
+            <input
+              type="text"
+              value={lanIp}
+              onChange={(e) => onChangeLanIp(e.target.value)}
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+            />
+          </div>
+        )}
+
+        <p
+          data-qr-pair-url="true"
+          className="truncate rounded-xl bg-black/5 px-3 py-1.5 text-[11px] font-mono text-neutral-600 dark:bg-white/10 dark:text-neutral-300"
+        >
+          {pairUrl}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+interface CoverArtworkModalProps {
+  open: boolean;
+  onClose: () => void;
+  theme: CardTheme;
+  customCoverDataUrl?: string | null;
+  bulbCount?: number;
+  hasCustomBulbs?: boolean;
+  onUploadCover: (file: File) => void;
+  onClearCover: () => void;
+  onOpenCalibrator?: () => void;
+}
+
+export function CoverArtworkModal({
+  open,
+  onClose,
+  theme,
+  customCoverDataUrl,
+  onUploadCover,
+  onClearCover,
+}: CoverArtworkModalProps) {
+  const [isDragging, setIsDragging] = useState(false);
+  const [pastedNotice, setPastedNotice] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            onUploadCover(file);
+            setPastedNotice(true);
+            window.setTimeout(() => setPastedNotice(false), 2600);
+          }
+          break;
+        }
+      }
+    };
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [open, onUploadCover]);
+
+  if (!open) return null;
+
+  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = Array.from(e.dataTransfer.files).find((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (file) {
+      onUploadCover(file);
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl border border-white/25 bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+              Cover
+            </h2>
+            <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+              Upload a custom cover image for this card.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close cover modal"
+            className="rounded-full p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {pastedNotice && (
+          <div className="mb-3 rounded-xl bg-emerald-500/12 px-3 py-1.5 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300">
+            Cover image applied
+          </div>
+        )}
+
+        {customCoverDataUrl ? (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-black/10 bg-neutral-100/70 p-2.5 dark:border-white/10 dark:bg-neutral-800/60">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={customCoverDataUrl}
+              alt="Custom cover preview"
+              className="h-24 w-17 rounded-xl object-cover shadow-sm"
+            />
+            <div className="flex-1 text-xs">
+              <div className="font-semibold text-neutral-900 dark:text-white">
+                Custom Cover
+              </div>
+              <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                Active for {theme.name}
+              </div>
+              <button
+                type="button"
+                onClick={onClearCover}
+                className="mt-2 inline-flex items-center gap-1 rounded-full bg-rose-500/12 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-500/20"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Remove</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="space-y-2.5">
+          <label
+            data-cover-dropzone="true"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed px-4 py-4 text-center transition ${
+              isDragging
+                ? "border-[#b91c1c] bg-[#b91c1c]/12 text-[#b91c1c]"
+                : "border-black/15 bg-black/[0.025] text-neutral-800 hover:bg-black/[0.05] dark:border-white/20 dark:bg-white/[0.04] dark:text-neutral-100"
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <ImagePlus className="h-4 w-4" />
+              <span>
+                {customCoverDataUrl ? "Replace Cover Image" : "Upload Cover Image"}
+              </span>
+            </div>
+            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+              Click, drop file, or paste with Ctrl+V
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              data-cover-upload-input="true"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onUploadCover(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const GIFT_PRESETS: Array<{ label: string; brand: string; url: string; color: string }> = [
+  { label: "Steam", brand: "Steam", url: "https://store.steampowered.com/account/redeemwalletcode", color: "#1D4ED8" },
+  { label: "Nintendo", brand: "Nintendo eShop", url: "https://ec.nintendo.com/redeem", color: "#DC2626" },
+  { label: "Apple", brand: "Apple Gift Card", url: "https://apps.apple.com/redeem", color: "#334155" },
+  { label: "Coffee", brand: "Starbucks", url: "https://www.starbucks.com/card", color: "#15803D" },
+  { label: "Spotify", brand: "Spotify", url: "https://www.spotify.com/redeem", color: "#166534" },
+];
+
+const GIFT_COLORS = ["#B91C1C", "#1D4ED8", "#15803D", "#7C3AED", "#334155"];
+
+interface GiftCardModalProps {
+  open: boolean;
+  giftCard?: GiftCardInsert;
+  onSave: (giftCard?: GiftCardInsert) => void;
+  onClose: () => void;
+}
+
+export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModalProps) {
+  const [brand, setBrand] = useState(giftCard?.brand ?? "");
+  const [amount, setAmount] = useState(giftCard?.amount ?? "$25");
+  const [code, setCode] = useState(giftCard?.code ?? "");
+  const [note, setNote] = useState(giftCard?.note ?? "");
+  const [redeemUrl, setRedeemUrl] = useState(giftCard?.redeemUrl ?? "");
+  const [accentHex, setAccentHex] = useState(giftCard?.accentHex ?? "#B91C1C");
+
+  if (!open) return null;
+
+  const handleSave = () => {
+    if (!brand.trim() && !code.trim()) {
+      onSave(undefined);
+    } else {
+      onSave({
+        brand: brand.trim() || "Gift Card",
+        amount: amount.trim(),
+        code: code.trim(),
+        note: note.trim() || undefined,
+        redeemUrl: redeemUrl.trim() || undefined,
+        accentHex,
+      });
+    }
+    onClose();
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Digital Gift Card Insert"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl border border-white/25 bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+              Gift Card
+            </h2>
+            <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+              Include a digital gift card inside your card.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close gift card modal"
+            className="rounded-full p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Presets */}
+        <div className="mb-3 flex flex-wrap gap-1.5">
+              {GIFT_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setBrand(preset.brand);
+                setRedeemUrl(preset.url);
+                setAccentHex(preset.color);
+              }}
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                brand === preset.brand
+                  ? "border-amber-600 bg-amber-500/15 text-amber-900 dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-200"
+                  : "border-black/10 bg-black/[0.04] text-neutral-700 hover:border-black/20 hover:bg-black/[0.08] dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/16"
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2">
+            <label className="col-span-2 block">
+              <span className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                Store / Brand
+              </span>
+              <input
+                type="text"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="Store or brand"
+                aria-label="Gift card brand"
+                className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                Value
+              </span>
+              <input
+                type="text"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="$25"
+                aria-label="Gift card amount"
+                className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+              />
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Redeem Code
+            </span>
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="XXXX-XXXX-XXXX"
+              aria-label="Gift card redeem code"
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-mono text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Note (optional)
+            </span>
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Optional note"
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">
+              Redeem Link (optional)
+            </span>
+            <input
+              type="url"
+              value={redeemUrl}
+              onChange={(e) => setRedeemUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+            />
+          </label>
+
+          <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center gap-1.5">
+              {GIFT_COLORS.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => setAccentHex(hex)}
+                  aria-label={`Select color ${hex}`}
+                  className={`h-6 w-6 rounded-full transition-transform hover:scale-110 hover:opacity-95 ${
+                    accentHex === hex
+                      ? "scale-110 ring-2 ring-amber-500 ring-offset-2 ring-offset-white dark:ring-offset-neutral-900"
+                      : ""
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {giftCard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSave(undefined);
+                    onClose();
+                  }}
+                  className="rounded-full px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-500/10"
+                >
+                  Remove
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSave}
+                className="rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+              >
+                Save Insert
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

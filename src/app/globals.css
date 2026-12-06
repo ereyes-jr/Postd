@@ -1,26 +1,163 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --font-apple-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-card-serif: "New York", "Iowan Old Style", Georgia, "Times New Roman", serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html,
+body {
+  font-family: var(--font-apple-ui);
+  overscroll-behavior: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+.studio-no-select {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.studio-no-select input,
+.studio-no-select textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.font-card-serif {
+  font-family: var(--font-card-serif);
+}
+
+/* Subtle organic cotton cardstock texture */
+.paper-grain {
+  background-image: radial-gradient(rgba(120, 96, 68, 0.045) 0.75px, transparent 0.75px);
+  background-size: 14px 14px;
+}
+
+/* Twinkle animation for interactive string lights */
+@keyframes snoops-twinkle {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.bulb-twinkle {
+  animation: snoops-twinkle 2.8s ease-in-out infinite;
+}
+
+/* Magnet snap pop when a bulb clicks onto a light string */
+@keyframes bulb-snap-pop {
+  from {
+    transform: scale(0.55);
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.bulb-snap-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bulb-snap-pop 420ms ease-out forwards;
+}
+
+/* Apple HIG Frosted Glass Fold Slider */
+.hig-fold-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hig-fold-slider:focus {
+  outline: none;
+}
+
+.hig-fold-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    rgba(245, 158, 11, 0.75) 0%,
+    rgba(245, 158, 11, 0.75) var(--slider-progress, 0%),
+    rgba(120, 120, 128, 0.25) var(--slider-progress, 0%),
+    rgba(120, 120, 128, 0.25) 100%
+  );
+}
+
+.hig-fold-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.14);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hig-fold-slider:hover::-webkit-slider-thumb,
+.hig-fold-slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.hig-fold-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(120, 120, 128, 0.25);
+}
+
+.hig-fold-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.8);
+}
+
+.hig-fold-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bulb-twinkle {
+    animation: none !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
 }

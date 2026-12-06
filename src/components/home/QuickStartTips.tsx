@@ -1,0 +1,283 @@
+"use client";
+
+import { useState, type ElementType } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Gift,
+  HardDriveDownload,
+  Lightbulb,
+  Music,
+  PenTool,
+  Send,
+  Sparkles,
+  Sticker,
+  X,
+} from "lucide-react";
+
+interface QuickTipItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  body: string;
+  highlights: string[];
+  gradient: string;
+  accentBg: string;
+  icon: ElementType;
+}
+
+const TIPS: QuickTipItem[] = [
+  {
+    id: "draw-ipad",
+    title: "Draw & Pair Your iPad",
+    subtitle: "Natural Apple Pencil feel + touch gestures",
+    body: "Open Compose on desktop and tap Pair iPad to scan the QR code. Both screens stay in live sync so your Apple Pencil handwriting appears immediately.",
+    highlights: [
+      "Pinch to zoom in for crisp vector strokes (100%–400%)",
+      "Tap with 2 fingers to Undo, 3 fingers to Redo",
+      "Use the left wheel for colors, nib size, and Object or Pixel erasing",
+    ],
+    gradient: "linear-gradient(135deg, #1E3A8A 0%, #312E81 55%, #0F172A 100%)",
+    accentBg: "bg-sky-400/20 text-sky-200",
+    icon: PenTool,
+  },
+  {
+    id: "stickers-covers",
+    title: "Stickers & Custom Covers",
+    subtitle: "Decorate both the outside cover and inside pages",
+    body: "Drag any sticker directly off the bottom tray onto the front cover or inside left and right pages—then pinch, resize, or rotate it anywhere.",
+    highlights: [
+      "Browse Pokémon, Animal Crossing, Peanuts, Sanrio, or upload your own sticker",
+      "Upload custom front cover artwork and place interactive twinkling light bulbs",
+      "Pick matching envelopes and stationery liner styles in Card Text & Envelope",
+    ],
+    gradient: "linear-gradient(135deg, #9D174D 0%, #BE185D 50%, #4C0519 100%)",
+    accentBg: "bg-pink-300/20 text-pink-100",
+    icon: Sticker,
+  },
+  {
+    id: "soundtracks-bgm",
+    title: "Soundtracks & Smart BGM",
+    subtitle: "Theme-matched songs & seamless game loops",
+    body: "Pick from curated suggestions matched to your card theme, search YouTube directly, or upload a 15-second clip from your device.",
+    highlights: [
+      "Set exact Start and End timestamps for the favorite part of a track",
+      "Smart BGM plays intros once and loops cleanly without awkward silence",
+      "Sound Check levels quiet piano tracks alongside louder songs automatically",
+    ],
+    gradient: "linear-gradient(135deg, #B91C1C 0%, #E11D48 52%, #7F1D1D 100%)",
+    accentBg: "bg-rose-200/20 text-rose-100",
+    icon: Music,
+  },
+  {
+    id: "gift-card",
+    title: "Tuck In a Gift Card",
+    subtitle: "Interactive pull-out gift pocket inside",
+    body: "Open Gift Card in Compose to slip in a coffee, gaming, or store code—plus an optional redemption link your recipient can copy with one tap.",
+    highlights: [
+      "Slides out smoothly when the card is opened in 3D view",
+      "Great for pairing handwritten wishes with digital treats",
+      "Stays private to your card and never requires a login",
+    ],
+    gradient: "linear-gradient(135deg, #065F46 0%, #047857 52%, #022C22 100%)",
+    accentBg: "bg-emerald-300/20 text-emerald-100",
+    icon: Gift,
+  },
+  {
+    id: "backup-cards",
+    title: "Back Up Your Cards",
+    subtitle: "Local-first with Master Backup files",
+    body: "Because there are no accounts or cloud profiles, your cards live right in this browser. Download a Master Backup (.json) file now and then to keep them safe.",
+    highlights: [
+      "Export All Cards puts every saved card into a single portable .json file",
+      "Import that file on another laptop or browser to pick right back up",
+      "Helpful protection if you ever clear browser history or switch devices",
+    ],
+    gradient: "linear-gradient(135deg, #B45309 0%, #D97706 55%, #451A03 100%)",
+    accentBg: "bg-amber-200/25 text-amber-100",
+    icon: HardDriveDownload,
+  },
+  {
+    id: "send-share",
+    title: "Send & Share Anywhere",
+    subtitle: "Online link, printable duplex PDF, or offline HTML",
+    body: "Tap Preview when your card is ready, then open the Sharing options in the bottom dock to deliver it however you like.",
+    highlights: [
+      "Create a share link (with an optional secret passcode to unseal)",
+      "Download a print-ready duplex PDF for physical folded cardstock",
+      "Download an interactive .html file with your chosen music baked right in",
+    ],
+    gradient: "linear-gradient(135deg, #0F766E 0%, #0284C7 55%, #1E293B 100%)",
+    accentBg: "bg-cyan-200/20 text-cyan-100",
+    icon: Send,
+  },
+];
+
+export function QuickStartTips({ onClose }: { onClose?: () => void } = {}) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const current = TIPS[activeIndex];
+  const HeroIcon = current.icon;
+
+  return (
+    <section
+      aria-label="Quick Start Guide"
+      data-quick-start-tips="true"
+      className="rounded-[28px] border border-white/25 bg-white/80 p-5 shadow-[0_20px_60px_rgba(0,0,0,0.22)] backdrop-blur-2xl sm:p-6 dark:border-white/15 dark:bg-neutral-900/75"
+    >
+      {/* iOS Tips-style Section Header */}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">
+            <Lightbulb className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-[17px] font-semibold tracking-tight text-neutral-900 dark:text-white">
+                Quick Start Guide
+              </h2>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">
+                Tips
+              </span>
+            </div>
+            <p className="text-[12px] text-neutral-500 dark:text-neutral-400">
+              Everything you can do in Postd
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="text-xs font-semibold tabular-nums text-neutral-500 dark:text-neutral-400">
+            {activeIndex + 1} of {TIPS.length}
+          </span>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Tips"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/8 text-neutral-700 transition hover:bg-black/16 dark:bg-white/15 dark:text-white dark:hover:bg-white/25"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Featured Tip Artwork Card */}
+      <div
+        className="overflow-hidden rounded-[22px] border border-white/15 text-white shadow-lg transition-all"
+        style={{ background: current.gradient }}
+      >
+        <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-[180px_1fr] sm:items-center sm:p-6">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-white/15 bg-white/10 px-4 py-6 backdrop-blur-md">
+            <div
+              className={`mb-2.5 flex h-14 w-14 items-center justify-center rounded-2xl shadow-inner ${current.accentBg}`}
+            >
+              <HeroIcon className="h-7 w-7" />
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/90">
+              <Sparkles className="h-2.5 w-2.5" />
+              Tip {activeIndex + 1}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            <div>
+              <h3 className="text-[19px] font-semibold tracking-tight text-white">
+                {current.title}
+              </h3>
+              <p className="text-[12.5px] font-medium text-white/75">
+                {current.subtitle}
+              </p>
+            </div>
+            <p className="text-[13px] leading-relaxed text-white/90">
+              {current.body}
+            </p>
+            <ul className="space-y-1 pt-0.5 text-[12px] text-white/85">
+              {current.highlights.map((line) => (
+                <li key={line} className="flex items-start gap-2">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-white/80" />
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* Step Controls + Dots */}
+        <div className="flex items-center justify-between border-t border-white/15 bg-black/20 px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              setActiveIndex((idx) => (idx - 1 + TIPS.length) % TIPS.length)
+            }
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-white/85 transition hover:bg-white/15 hover:text-white"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            <span>Previous</span>
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            {TIPS.map((tip, idx) => (
+              <button
+                key={tip.id}
+                type="button"
+                aria-label={`View tip ${idx + 1}: ${tip.title}`}
+                onClick={() => setActiveIndex(idx)}
+                className={`h-2 rounded-full transition-all ${
+                  idx === activeIndex
+                    ? "w-5 bg-white"
+                    : "w-2 bg-white/40 hover:bg-white/70"
+                }`}
+              />
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveIndex((idx) => (idx + 1) % TIPS.length)}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-white/85 transition hover:bg-white/15 hover:text-white"
+          >
+            <span>Next</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Compact Tip Collection Tiles */}
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {TIPS.map((tip, idx) => {
+          const Icon = tip.icon;
+          const active = idx === activeIndex;
+          return (
+            <button
+              key={tip.id}
+              type="button"
+              data-tip-tile={tip.id}
+              onClick={() => setActiveIndex(idx)}
+              className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition ${
+                active
+                  ? "border-neutral-900/35 bg-neutral-900/[0.06] shadow-xs dark:border-white/35 dark:bg-white/12"
+                  : "border-black/8 bg-white/70 hover:bg-white dark:border-white/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+              }`}
+            >
+              <div
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs"
+                style={{ background: tip.gradient }}
+              >
+                <Icon className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-[12px] font-semibold text-neutral-900 dark:text-neutral-100">
+                  {tip.title}
+                </p>
+                <p className="line-clamp-2 text-[10.5px] leading-snug text-neutral-500 dark:text-neutral-400">
+                  {tip.subtitle}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

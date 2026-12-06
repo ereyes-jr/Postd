@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Private / personal copyrighted card themes (never commit)
+src/themes/private/
+src/themes/privateRegistry.generated.ts
+private-themes/
+public/private-theme/
+src/themes/privateCatalog.generated.ts
+
+# Local card dev store
+/.data/

@@ -1,0 +1,567 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { AnimatePresence } from "motion/react";
+import { Check, Copy, LayoutGrid, Loader2, Lock, X } from "lucide-react";
+import { createDefaultCardPayload, type CardPayload } from "@/lib/cardState";
+import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
+import {
+  useThemeCustomAudio,
+  useThemeCustomBulbs,
+  useThemeCustomCover,
+} from "@/lib/customOverrides";
+import {
+  DEFAULT_MUSIC_TRACK_ID,
+  getMusicTrackById,
+  startMusicTrack,
+  stopMusic,
+  toggleMusicTrack,
+  useMusicState,
+} from "@/lib/music";
+import { playCardOpenChime } from "@/lib/sound";
+import { getThemeById, PREFERRED_DEFAULT_THEME_ID } from "@/lib/themes";
+import { SnowCanvas } from "./SnowCanvas";
+import { EnvelopeStage } from "./EnvelopeStage";
+import { CardStage } from "./CardStage";
+import { GiftCardInsertOverlay } from "./GiftCardInsertOverlay";
+import { FloatingDock } from "../ui/FloatingDock";
+import { MusicPill } from "../ui/MusicPill";
+import { YouTubeAudioHost } from "../ui/YouTubeAudioHost";
+import { exportOfflineHtml, exportPrintablePdf } from "@/lib/export";
+
+function subscribeReducedMotion(cb: () => void): () => void {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function subscribeHash(cb: () => void): () => void {
+  window.addEventListener("hashchange", cb);
+  return () => window.removeEventListener("hashchange", cb);
+}
+
+function getHashSnapshot(): string {
+  return window.location.hash;
+}
+
+interface CardViewerProps {
+  initialPayload?: CardPayload;
+  recipientMode?: boolean;
+}
+
+export function CardViewer({
+  initialPayload,
+  recipientMode = false,
+}: CardViewerProps = {}) {
+  const searchParams = useSearchParams();
+  const queryTheme = recipientMode ? null : searchParams.get("theme");
+
+  const urlHash = useSyncExternalStore(subscribeHash, getHashSnapshot, () => "");
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
+
+  const payload = useMemo<CardPayload>(() => {
+    if (initialPayload) return initialPayload;
+    const decoded = decodeCardFromHash(urlHash);
+    if (decoded) return decoded;
+    return createDefaultCardPayload(queryTheme ?? PREFERRED_DEFAULT_THEME_ID);
+  }, [initialPayload, urlHash, queryTheme]);
+
+  const [inEnvelope, setInEnvelope] = useState<boolean>(true);
+  const [envelopePhase, setEnvelopePhase] = useState<"sealed" | "unsealed" | "turning">("sealed");
+  const [envelopeOpenTrigger, setEnvelopeOpenTrigger] = useState<number>(0);
+  const [angle, setAngle] = useState<number>(0);
+  const [playbackKey, setPlaybackKey] = useState<number>(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [bulbOverrides, setBulbOverrides] = useState<Record<string, boolean>>({});
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [shareOpen, setShareOpen] = useState<boolean>(false);
+  const [sharePasscode, setSharePasscode] = useState<string>("");
+  const [shareSaving, setShareSaving] = useState<boolean>(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [sharedUrl, setSharedUrl] = useState<string | null>(null);
+  const [sharedCopied, setSharedCopied] = useState<boolean>(false);
+
+  const hasAutoPlayedRef = useRef(false);
+  const userPausedMusicRef = useRef(false);
+
+  const theme = useMemo(() => {
+    const requestedTheme = initialPayload
+      ? payload.themeId
+      : (queryTheme ?? payload.themeId);
+    return getThemeById(requestedTheme);
+  }, [initialPayload, queryTheme, payload.themeId]);
+
+  const storedCustomCover = useThemeCustomCover(theme.id);
+  const storedCustomBulbs = useThemeCustomBulbs(theme.id);
+  const storedCustomAudio = useThemeCustomAudio(theme.id);
+  const selectedTrackId = payload.musicTrackId ?? DEFAULT_MUSIC_TRACK_ID;
+  const musicState = useMusicState();
+  const hasMusic = Boolean(
+    storedCustomAudio ||
+      (selectedTrackId !== "none" &&
+        (selectedTrackId !== "yt-custom" || payload.customYoutube?.videoId))
+  );
+  const displayMusicTitle = storedCustomAudio
+    ? storedCustomAudio.name.replace(/\.[^.]+$/, "")
+    : selectedTrackId === "yt-custom" && payload.customYoutube?.title
+      ? payload.customYoutube.title
+      : getMusicTrackById(selectedTrackId).title;
+
+  useEffect(() => () => stopMusic(), []);
+  const effectiveCustomCover = payload.customCoverDataUrl ?? storedCustomCover;
+  const effectiveCustomBulbs = payload.customBulbs ?? storedCustomBulbs;
+  const activeBulbs = useMemo(
+    () =>
+      effectiveCustomBulbs && effectiveCustomBulbs.length > 0
+        ? effectiveCustomBulbs
+        : theme.bulbs,
+    [effectiveCustomBulbs, theme.bulbs]
+  );
+
+  const litBulbs = useMemo<Record<string, boolean>>(
+    () =>
+      Object.fromEntries(
+        activeBulbs.map((b) => [b.id, bulbOverrides[`${theme.id}:${b.id}`] ?? true])
+      ),
+    [activeBulbs, theme.id, bulbOverrides]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2600);
+  }, []);
+
+  const handleToggleBulb = useCallback(
+    (bulbId: string) => {
+      const key = `${theme.id}:${bulbId}`;
+      setBulbOverrides((prev) => ({
+        ...prev,
+        [key]: !(prev[key] ?? true),
+      }));
+    },
+    [theme.id]
+  );
+
+  const handleRequestPlayback = useCallback(() => {
+    setPlaybackKey((k) => k + 1);
+  }, []);
+
+  const handleAngleChange = useCallback(
+    (nextAngle: number) => {
+      setAngle(nextAngle);
+      if (nextAngle >= 95 && !hasAutoPlayedRef.current) {
+        hasAutoPlayedRef.current = true;
+        if (soundEnabled) {
+          playCardOpenChime();
+          if (hasMusic && !userPausedMusicRef.current && !musicState.isPlaying) {
+            startMusicTrack(
+              selectedTrackId,
+              storedCustomAudio,
+              payload.customYoutube,
+              payload.musicPlayback,
+            );
+          }
+        }
+      }
+    },
+    [soundEnabled, hasMusic, musicState.isPlaying, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]
+  );
+
+  const handleStartUnseal = useCallback(() => {
+    if (soundEnabled && hasMusic && !userPausedMusicRef.current) {
+      startMusicTrack(
+        selectedTrackId,
+        storedCustomAudio,
+        payload.customYoutube,
+        payload.musicPlayback,
+      );
+    }
+  }, [soundEnabled, hasMusic, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]);
+
+  const handleToggleMusicPill = useCallback(() => {
+    if (!soundEnabled) {
+      setSoundEnabled(true);
+      userPausedMusicRef.current = false;
+      startMusicTrack(
+        selectedTrackId,
+        storedCustomAudio,
+        payload.customYoutube,
+        payload.musicPlayback,
+      );
+      return;
+    }
+    const willPlay = !musicState.isPlaying;
+    userPausedMusicRef.current = !willPlay;
+    toggleMusicTrack(
+      selectedTrackId,
+      storedCustomAudio,
+      payload.customYoutube,
+      payload.musicPlayback,
+    );
+  }, [soundEnabled, musicState.isPlaying, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]);
+
+  const handleToggleSound = useCallback(() => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    if (!next) {
+      stopMusic();
+    } else if (hasMusic && !userPausedMusicRef.current && !inEnvelope) {
+      startMusicTrack(
+        selectedTrackId,
+        storedCustomAudio,
+        payload.customYoutube,
+        payload.musicPlayback,
+      );
+    }
+  }, [soundEnabled, hasMusic, inEnvelope, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]);
+
+  const handleUnsealed = useCallback(() => {
+    setInEnvelope(false);
+    setEnvelopePhase("sealed");
+    setAngle(0);
+  }, []);
+
+  const handleReturnToEnvelope = useCallback(() => {
+    setAngle(0);
+    setEnvelopePhase("sealed");
+    setInEnvelope(true);
+  }, []);
+
+  const exportPayload = useMemo<CardPayload>(
+    () => ({
+      ...payload,
+      ...(effectiveCustomCover ? { customCoverDataUrl: effectiveCustomCover } : {}),
+      ...(effectiveCustomBulbs ? { customBulbs: effectiveCustomBulbs } : {}),
+    }),
+    [payload, effectiveCustomCover, effectiveCustomBulbs]
+  );
+
+  const handleOpenShareModal = useCallback(() => {
+    setShareError(null);
+    setSharedUrl(null);
+    setSharedCopied(false);
+    setShareOpen(true);
+  }, []);
+
+  const handleCreateShortLink = useCallback(async () => {
+    setShareSaving(true);
+    setShareError(null);
+    try {
+      const res = await fetch("/api/cards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payload: exportPayload,
+          passcode: sharePasscode.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as { path?: string; error?: string };
+      if (!res.ok || !data.path) {
+        setShareError(data.error || "Could not create share link.");
+        return;
+      }
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const fullUrl = `${origin}${data.path}`;
+      setSharedUrl(fullUrl);
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        setSharedCopied(true);
+        showToast("Share link created & copied!");
+      } catch {
+        showToast("Share link created!");
+      }
+    } catch {
+      setShareError("Could not reach the server to save your card.");
+    } finally {
+      setShareSaving(false);
+    }
+  }, [exportPayload, sharePasscode, showToast]);
+
+  const handleDownloadHtml = useCallback(async () => {
+    try {
+      const litIds = activeBulbs.filter((b) => litBulbs[b.id] ?? true).map((b) => b.id);
+      await exportOfflineHtml(exportPayload, theme, litIds, storedCustomAudio);
+      showToast("Saved interactive offline card (.html)");
+    } catch (err) {
+      console.error(err);
+      showToast("Could not save HTML card");
+    }
+  }, [exportPayload, activeBulbs, theme, litBulbs, storedCustomAudio, showToast]);
+
+  const handleDownloadPdf = useCallback(async () => {
+    try {
+      setIsExportingPdf(true);
+      const litIds = activeBulbs.filter((b) => litBulbs[b.id] ?? true).map((b) => b.id);
+      await exportPrintablePdf(exportPayload, theme, litIds);
+      showToast("Saved duplex print-ready card (.pdf)");
+    } catch (err) {
+      console.error(err);
+      showToast("Could not generate PDF");
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }, [exportPayload, activeBulbs, theme, litBulbs, showToast]);
+
+  const composeHref = useMemo(() => {
+    const hash = encodeCardToHash({ ...payload, themeId: theme.id });
+    return `/compose${hash}`;
+  }, [payload, theme.id]);
+
+  return (
+    <main
+      className="relative flex min-h-dvh w-full flex-col items-center justify-between overflow-hidden pb-28 pt-3"
+      style={{ background: theme.palette.backdropGradient }}
+    >
+      {/* Seamless full-viewport overhead studio glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 no-print"
+        style={{
+          background:
+            "radial-gradient(ellipse 80% 55% at 50% -10%, rgba(255, 244, 214, 0.11) 0%, rgba(147, 197, 253, 0.04) 42%, transparent 74%)",
+        }}
+      />
+
+      {/* Soft snowy hillside horizon */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 1440 220"
+        preserveAspectRatio="none"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-0 h-[18vh] min-h-[110px] w-full no-print"
+      >
+        <path
+          d="M0 124 Q320 48 720 112 T1440 94 L1440 220 L0 220 Z"
+          fill="rgba(226, 236, 248, 0.07)"
+        />
+        <path
+          d="M0 156 Q420 96 860 154 T1440 132 L1440 220 L0 220 Z"
+          fill="rgba(250, 246, 238, 0.11)"
+        />
+      </svg>
+
+      <SnowCanvas disabled={reducedMotion} />
+      <YouTubeAudioHost soundEnabled={soundEnabled} />
+
+      {!recipientMode && (
+        <Link
+          href="/"
+          data-viewer-home-link="true"
+          className="fixed top-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/75 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-sm backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-neutral-900/75 dark:text-neutral-100 no-print"
+        >
+          <LayoutGrid className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">My Cards</span>
+        </Link>
+      )}
+
+      {!inEnvelope && angle >= 72 && (
+        <GiftCardInsertOverlay
+          key={`gc-${theme.id}-${payload.giftCard?.code ?? "none"}-${playbackKey}`}
+          giftCard={payload.giftCard}
+          visible
+          soundEnabled={soundEnabled}
+          reducedMotion={reducedMotion}
+        />
+      )}
+
+      {/* Apple HIG Now-Playing Music Pill */}
+      {hasMusic && (
+        <div className="pointer-events-none fixed top-4 left-1/2 z-40 -translate-x-1/2 no-print">
+          <MusicPill
+            title={displayMusicTitle}
+            isPlaying={musicState.isPlaying}
+            soundEnabled={soundEnabled}
+            onToggle={handleToggleMusicPill}
+          />
+        </div>
+      )}
+
+      {/* Subtle status toast */}
+      {toast && (
+        <div className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/80 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl">
+          {toast}
+        </div>
+      )}
+
+      {/* Interactive Keepsake Envelope -> 3D Greeting Card */}
+      <div className="relative z-20 flex w-full flex-1 items-center justify-center px-3">
+        <AnimatePresence mode="wait">
+          {inEnvelope ? (
+            <EnvelopeStage
+              key={`env-${theme.id}`}
+              theme={theme}
+              payload={payload}
+              litBulbs={litBulbs}
+              customCoverDataUrl={effectiveCustomCover}
+              customBulbs={effectiveCustomBulbs}
+              soundEnabled={soundEnabled}
+              reducedMotion={reducedMotion}
+              openTrigger={envelopeOpenTrigger}
+              onStartUnseal={handleStartUnseal}
+              onPhaseChange={setEnvelopePhase}
+              onUnsealed={handleUnsealed}
+            />
+          ) : (
+            <CardStage
+              key={`card-${theme.id}`}
+              theme={theme}
+              payload={payload}
+              targetAngle={angle}
+              onAngleChange={handleAngleChange}
+              playbackKey={playbackKey}
+              soundEnabled={soundEnabled}
+              reducedMotion={reducedMotion}
+              litBulbs={litBulbs}
+              onToggleBulb={handleToggleBulb}
+              customCoverDataUrl={effectiveCustomCover}
+              customBulbs={effectiveCustomBulbs}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+
+      <FloatingDock
+        angle={angle}
+        onAngleChange={handleAngleChange}
+        onReplay={handleRequestPlayback}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onDownloadHtml={handleDownloadHtml}
+        onDownloadPdf={handleDownloadPdf}
+        onCopyShareLink={recipientMode ? undefined : handleOpenShareModal}
+        hideComposeLink={recipientMode}
+        isExportingPdf={isExportingPdf}
+        composeHref={composeHref}
+        inEnvelope={inEnvelope}
+        envelopePhase={envelopePhase}
+        onOpenEnvelope={() => setEnvelopeOpenTrigger((c) => c + 1)}
+        onReturnToEnvelope={handleReturnToEnvelope}
+      />
+
+      {shareOpen && (
+        <div
+          data-share-card-modal="true"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Share Greeting Card"
+          onClick={() => setShareOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm no-print"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-white/25 bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+                  Share Card
+                </h2>
+                <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+                  Save to create a short link with a rich Discord preview.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                aria-label="Close share dialog"
+                className="rounded-full p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Passcode Lock (optional)</span>
+                </span>
+                <input
+                  type="text"
+                  value={sharePasscode}
+                  onChange={(e) => setSharePasscode(e.target.value)}
+                  data-share-passcode-input="true"
+                  placeholder="Optional passcode"
+                  className="w-full rounded-xl border border-black/12 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-[#b91c1c] focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+                />
+              </label>
+
+              {shareError && (
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                  {shareError}
+                </p>
+              )}
+
+              {sharedUrl ? (
+                <div className="space-y-2.5 rounded-2xl border border-black/10 bg-black/[0.03] p-3 dark:border-white/12 dark:bg-white/[0.04]">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      data-generated-share-url="true"
+                      value={sharedUrl}
+                      className="flex-1 rounded-xl border border-black/10 bg-white px-2.5 py-1.5 font-mono text-xs text-neutral-900 focus:outline-none dark:border-white/12 dark:bg-neutral-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(sharedUrl);
+                          setSharedCopied(true);
+                          window.setTimeout(() => setSharedCopied(false), 2000);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+                    >
+                      {sharedCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      <span>{sharedCopied ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+
+                  {/* Compact Discord Embed Preview */}
+                  <div className="rounded-xl border-l-4 border-[#b91c1c] bg-neutral-900/90 p-2.5 text-left text-white">
+                    <div className="text-[10px] text-white/60">Discord Link Preview</div>
+                    <div className="text-xs font-semibold text-sky-300">
+                      {payload.recipient.trim()
+                        ? `Special Delivery for ${payload.recipient.trim()}`
+                        : "Special Delivery — Greeting Card"}
+                    </div>
+                    <div className="text-[11px] text-white/75">
+                      Tap to unseal your interactive card.
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={shareSaving}
+                  data-create-share-link="true"
+                  onClick={handleCreateShortLink}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-neutral-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+                >
+                  {shareSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Create Share Link</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
