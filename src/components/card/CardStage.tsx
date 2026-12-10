@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import type { CardTheme, LightBulbSpec } from "@/themes/types";
+import { resolveEnvelopeSpec } from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
 import type { CardPayload } from "@/lib/cardState";
 import { CardFront } from "./CardFront";
@@ -377,6 +378,25 @@ export function CardStage({
   };
 
   const showClosedSeal = targetAngle < 14;
+  const [sealCueFaded, setSealCueFaded] = useState(false);
+
+  useEffect(() => {
+    if (!showClosedSeal) return undefined;
+    const resetId = window.setTimeout(() => setSealCueFaded(false), 0);
+    const fadeId = window.setTimeout(() => setSealCueFaded(true), 3500);
+    return () => {
+      window.clearTimeout(resetId);
+      window.clearTimeout(fadeId);
+    };
+  }, [showClosedSeal]);
+
+  const envSpec = resolveEnvelopeSpec(theme, payload.envelopeThemeId);
+  const sealBorderColor = theme.palette.goldFoil || "#E2C378";
+  const sealBackground =
+    envSpec.sealHex === "#DC2626"
+      ? "radial-gradient(circle at 32% 30%, #DC2626 0%, #991B1B 62%, #691010 100%)"
+      : `radial-gradient(circle at 32% 30%, ${envSpec.sealHex} 0%, ${envSpec.flapColorHex} 100%)`;
+  const sealVisuallyActive = !sealCueFaded || isHovered;
 
   return (
     <div
@@ -533,20 +553,27 @@ export function CardStage({
                 inStage
               />
 
-              {/* Embossed Crimson & Gold Wax Keepsake Seal */}
+              {/* Embossed Theme-Matched Wax Keepsake Tap Indicator */}
               <AnimatePresence>
                 {showClosedSeal && (
                   <motion.button
                     type="button"
                     data-keepsake-seal="true"
+                    data-seal-faded={sealVisuallyActive ? "false" : "true"}
                     aria-label="Unseal and open greeting card"
                     initial={{ opacity: 0, scale: 0.75 }}
-                    animate={{ opacity: 1, scale: 1 }}
+                    animate={{
+                      opacity: sealVisuallyActive ? 1 : 0,
+                      scale: 1,
+                    }}
                     exit={{ opacity: 0, scale: 0.55 }}
                     transition={
                       reducedMotion
                         ? { duration: 0.08 }
-                        : { type: "spring", stiffness: 260, damping: 20 }
+                        : {
+                            opacity: { duration: sealVisuallyActive ? 0.25 : 0.7 },
+                            scale: { type: "spring", stiffness: 260, damping: 20 },
+                          }
                     }
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
@@ -554,18 +581,18 @@ export function CardStage({
                       onAngleChange(180);
                     }}
                     style={{ transform: "translateZ(6px)" }}
-                    className="group absolute top-1/2 -right-4 z-40 flex -translate-y-1/2 cursor-pointer items-center gap-1.5 focus:outline-none"
+                    className="group absolute top-1/2 right-3 z-40 flex -translate-y-1/2 flex-row-reverse cursor-pointer items-center gap-1.5 focus:outline-none focus-visible:!opacity-100"
                   >
                     <span
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#E2C378] text-xs font-bold text-[#FEF3C7] shadow-[0_6px_16px_rgba(0,0,0,0.42)] transition-transform group-hover:scale-110 group-active:scale-95"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-bold text-[#FEF3C7] shadow-[0_6px_16px_rgba(0,0,0,0.42)] transition-transform group-hover:scale-110 group-active:scale-95"
                       style={{
-                        background:
-                          "radial-gradient(circle at 32% 30%, #DC2626 0%, #991B1B 62%, #691010 100%)",
+                        background: sealBackground,
+                        borderColor: sealBorderColor,
                       }}
                     >
                       ✦
                     </span>
-                    <span className="rounded-full border border-white/30 bg-white/88 px-2.5 py-1 text-[11px] font-semibold text-neutral-800 shadow-md backdrop-blur-md transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                    <span className="rounded-full border border-white/30 bg-white/88 px-2.5 py-1 text-[11px] font-semibold text-neutral-800 shadow-md backdrop-blur-md">
                       Open
                     </span>
                   </motion.button>

@@ -1,4 +1,5 @@
 import type { CardTheme } from "@/themes/types";
+import { resolveEnvelopeSpec } from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
 import {
   DEFAULT_MUSIC_TRACK_ID,
@@ -312,12 +313,7 @@ export function buildOfflineHtmlString(
     : "Postd — Digital Keepsake";
   const exportTrack = resolveExportTrackConfig(payload, audioOptions);
   const trackJson = JSON.stringify(exportTrack).replace(/</g, "\\u003c");
-  const env = theme.envelope ?? {
-    colorHex: "#9E1F28",
-    flapColorHex: "#8C1A22",
-    textColorHex: "#FDF8EE",
-    linerPattern: "stars",
-  };
+  const env = resolveEnvelopeSpec(theme, payload.envelopeThemeId);
   const envRecipientHtml = payload.recipient.trim()
     ? `For ${escapeHtml(payload.recipient.trim())}`
     : "For Someone Special";
@@ -478,17 +474,25 @@ export function buildOfflineHtmlString(
   .wax-seal {
     position: absolute;
     top: 50%;
-    right: -16px;
+    right: 12px;
     transform: translateY(-50%);
     z-index: 40;
     display: flex;
+    flex-direction: row-reverse;
     align-items: center;
     gap: 6px;
     border: 0;
     background: transparent;
     padding: 0;
     cursor: pointer;
-    transition: opacity 220ms ease, transform 220ms ease;
+    transition: opacity 700ms ease, transform 220ms ease;
+  }
+  .wax-seal.faded {
+    opacity: 0;
+  }
+  .stage-wrap:hover .wax-seal.faded,
+  .wax-seal.faded:focus-visible {
+    opacity: 1;
   }
   .wax-seal.hidden {
     opacity: 0;
@@ -499,8 +503,12 @@ export function buildOfflineHtmlString(
     width: 36px;
     height: 36px;
     border-radius: 999px;
-    border: 2px solid #E2C378;
-    background: radial-gradient(circle at 32% 30%, #DC2626 0%, #991B1B 62%, #691010 100%);
+    border: 2px solid ${escapeHtml(theme.palette.goldFoil || "#E2C378")};
+    background: ${
+      env.sealHex === "#DC2626"
+        ? "radial-gradient(circle at 32% 30%, #DC2626 0%, #991B1B 62%, #691010 100%)"
+        : `radial-gradient(circle at 32% 30%, ${escapeHtml(env.sealHex)} 0%, ${escapeHtml(env.flapColorHex)} 100%)`
+    };
     color: #FEF3C7;
     font-size: 13px;
     font-weight: 700;
@@ -1009,6 +1017,14 @@ ${
   var targetAngle = 0, currentAngle = 0, velocity = 0;
   var targetOrbitYaw = 0, targetOrbitPitch = 0, curOrbitYaw = 0, curOrbitPitch = 0;
   var zoomScale = 1, panX = 0, panY = 0, zoomHintDismissed = false;
+  var sealFadeTimer = null;
+  function scheduleSealFade() {
+    if (sealFadeTimer) clearTimeout(sealFadeTimer);
+    waxSeal.classList.remove("faded");
+    if (targetAngle < 14) {
+      sealFadeTimer = setTimeout(function() { waxSeal.classList.add("faded"); }, 3500);
+    }
+  }
   var soundOn = true, inkPlayed = false, isHovered = false;
   var panelW = 360, panelH = 497;
   var audioCtx = null;
@@ -1308,6 +1324,7 @@ ${
     replayBtn.classList.remove("is-hidden");
     toggleBtn.textContent = targetAngle >= 90 ? "Close Card" : "Open Card";
     syncZoomUi();
+    scheduleSealFade();
   }
 
   function openEnvelope() {
@@ -1358,6 +1375,12 @@ ${
     foldSlider.value = String(targetAngle);
     toggleBtn.textContent = targetAngle >= 90 ? "Close Card" : "Open Card";
     waxSeal.classList.toggle("hidden", targetAngle >= 14);
+    if (targetAngle < 14) {
+      scheduleSealFade();
+    } else if (sealFadeTimer) {
+      clearTimeout(sealFadeTimer);
+      sealFadeTimer = null;
+    }
     if (targetAngle < 90 && zoomScale > 1.02) {
       resetZoom();
     } else {

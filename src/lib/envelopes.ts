@@ -142,6 +142,9 @@ export function resolveEnvelopeSpec(
   const base: ResolvedEnvelopeSpec = {
     ...DEFAULT_ENVELOPE_SPEC,
     ...(theme.envelope ?? {}),
+    sealHex:
+      theme.palette.accent ||
+      DEFAULT_ENVELOPE_SPEC.sealHex,
   };
 
   if (!envelopeThemeId || envelopeThemeId === "match") {
