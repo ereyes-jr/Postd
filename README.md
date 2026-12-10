@@ -23,11 +23,11 @@ An open-source (MIT-licensed), local-first Next.js interactive 3D greeting card 
   - Continuous cross-spread Apple Pencil vector drawing (`perfect-freehand`) with pressure, tilt shading, circular color wheel, Object & Pixel erasing, writing guides, and `2`-finger Undo / `3`-finger Redo.
   - **Typed Left-Page Notes** (with 1:1 Compose-to-Preview `cqw` typography parity) alongside custom **Handwriting Font Maker** (`/font-maker` & in-Compose modal) with iPhone / iPad QR sync and downloadable `.ttf` font export embedded directly inside cards and offline keepsakes.
   - Live PC ↔ iPhone / iPad QR pairing over your local network.
-  - Draggable stickers across front cover, left, and right panels + custom photo covers.
+  - Draggable stickers across front cover, left, and right panels + custom cover image uploads with built-in resolution guidance (`840 × 1160 px` `5:7 portrait` recommended, auto-resized cleanly up to `900 × 1320 px`, plus non-blocking low-res and landscape crop hints).
   - Dedicated **Step 4 (Extras)** for optional Soundtracks (**Library**, YouTube search, **Smart BGM**, custom audio uploads, **Sound Check**) and Digital Gift Cards, or skip straight to Preview.
 - **3D Preview & Delivery (`/card` & `/c/[id]`)**
-  - 2-step envelope unseal (break wax seal → swipe up to reveal cover art) and weighted cardstock opening spring.
-  - **Preview Zoom & Pan:** `1× ↔ 1.75×` dock toggle, pinch-to-zoom, drag-to-pan, double-click/tap reset, and keyboard shortcuts (`+`/`=`, `-`, `0`, `←`/`→`, `Space`) — supported in both live Preview and Offline `.html` exports.
+  - 2-step envelope unseal (theme-matched wax seal → swipe up to reveal cover art) with a gentle auto-fading `Open` tap cue on the closed cover so cover artwork shines unobstructed.
+  - **Full-Viewport Preview Zoom & Pan:** Uncropped `1× ↔ 1.75×` dock toggle, pinch-to-zoom, drag-to-pan across left and right pages, double-click/tap reset, and keyboard shortcuts (`+`/`=`, `-`, `0`, `←`/`→`, `Space`) — supported in both live Preview and Offline `.html` exports.
   - **Accessibility (WCAG 2.2 AA):** Global `:focus-visible` keyboard outlines, skip navigation (`#main-content`), `Escape` dismissal with focus restoration, ARIA live status/error announcements, and `prefers-reduced-motion` support.
   - Mystery pull-out **Gift Card Insert** with **Zero-Knowledge End-to-End Encryption (`AES-256-GCM`)**: cards containing gift cards require a `6+` character passcode (`PBKDF2-SHA256`), encrypt the gift card in your browser before saving so the server never sees plaintext codes, enforce progressive brute-force lockouts on unlock, and automatically strip gift card data from 24-hour pairing drafts.
   - Shareable `16`-character card links (`/c/[id]`, with optional or gift-enforced passcode), self-contained **Offline `.html`** cards (with embedded audio & custom fonts), and duplex bi-fold **`.pdf`** printing.
