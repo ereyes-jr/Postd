@@ -4,8 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence } from "motion/react";
-import { Check, Copy, LayoutGrid, Loader2, Lock, X } from "lucide-react";
-import { createDefaultCardPayload, type CardPayload } from "@/lib/cardState";
+import { Check, Copy, LayoutGrid, Loader2, Lock, ShieldCheck, X } from "lucide-react";
+import {
+  createDefaultCardPayload,
+  hasGiftCardContent,
+  type CardPayload,
+} from "@/lib/cardState";
+import {
+  deriveUnlockAuthProof,
+  encryptGiftCardWithPasscode,
+  generateClientAuthSalt,
+  isWebCryptoAvailable,
+  MIN_GIFT_CARD_PASSCODE_LENGTH,
+} from "@/lib/giftCardCrypto";
 import { ensureCustomFontLoaded } from "@/lib/handwritingFont";
 import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
 import {
@@ -95,6 +106,8 @@ export function CardViewer({
   const [shareError, setShareError] = useState<string | null>(null);
   const [sharedUrl, setSharedUrl] = useState<string | null>(null);
   const [sharedCopied, setSharedCopied] = useState<boolean>(false);
+  const [scrubGiftAfterShare, setScrubGiftAfterShare] = useState<boolean>(false);
+  const [scrubbedLocalNotice, setScrubbedLocalNotice] = useState<boolean>(false);
   const [previewZoom, setPreviewZoom] = useState<StageTransform>({
     scale: 1,
     tx: 0,
@@ -367,23 +380,65 @@ export function CardViewer({
     [payload, effectiveCustomCover, effectiveCustomBulbs]
   );
 
+  const hasGiftCard = hasGiftCardContent(exportPayload.giftCard);
+  const meetsGiftPasscodeRequirement =
+    !hasGiftCard || sharePasscode.trim().length >= MIN_GIFT_CARD_PASSCODE_LENGTH;
+
   const handleOpenShareModal = useCallback(() => {
     setShareError(null);
     setSharedUrl(null);
     setSharedCopied(false);
+    setScrubbedLocalNotice(false);
     setShareOpen(true);
   }, []);
 
   const handleCreateShortLink = useCallback(async () => {
+    const trimmedPass = sharePasscode.trim();
+    if (hasGiftCard && trimmedPass.length < MIN_GIFT_CARD_PASSCODE_LENGTH) {
+      setShareError(
+        `A passcode of at least ${MIN_GIFT_CARD_PASSCODE_LENGTH} characters is required to protect your gift card.`
+      );
+      return;
+    }
+
     setShareSaving(true);
     setShareError(null);
     try {
+      const payloadToUpload: CardPayload = { ...exportPayload };
+      let authProof: string | undefined;
+      let clientAuthSalt: string | undefined;
+      let legacyPasscode: string | undefined;
+
+      if (trimmedPass.length > 0) {
+        if (hasGiftCard && !isWebCryptoAvailable()) {
+          setShareError(
+            "End-to-end encryption requires HTTPS or localhost to share gift cards."
+          );
+          return;
+        }
+
+        if (isWebCryptoAvailable()) {
+          if (hasGiftCard && exportPayload.giftCard) {
+            payloadToUpload.encryptedGiftCard = await encryptGiftCardWithPasscode(
+              exportPayload.giftCard,
+              trimmedPass
+            );
+            delete payloadToUpload.giftCard;
+          }
+          clientAuthSalt = generateClientAuthSalt();
+          authProof = await deriveUnlockAuthProof(trimmedPass, clientAuthSalt);
+        } else {
+          legacyPasscode = trimmedPass;
+        }
+      }
+
       const res = await fetch("/api/cards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          payload: exportPayload,
-          passcode: sharePasscode.trim() || undefined,
+          payload: payloadToUpload,
+          ...(authProof ? { authProof, clientAuthSalt } : {}),
+          ...(legacyPasscode ? { passcode: legacyPasscode } : {}),
         }),
       });
       const data = (await res.json()) as { path?: string; error?: string };
@@ -391,6 +446,17 @@ export function CardViewer({
         setShareError(data.error || "Could not create share link.");
         return;
       }
+
+      if (scrubGiftAfterShare && hasGiftCard && typeof window !== "undefined") {
+        if (window.location.hash.startsWith("#c=")) {
+          const scrubbed: CardPayload = { ...exportPayload };
+          delete scrubbed.giftCard;
+          delete scrubbed.encryptedGiftCard;
+          window.history.replaceState(null, "", encodeCardToHash(scrubbed));
+        }
+        setScrubbedLocalNotice(true);
+      }
+
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       const fullUrl = `${origin}${data.path}`;
       setSharedUrl(fullUrl);
@@ -406,7 +472,7 @@ export function CardViewer({
     } finally {
       setShareSaving(false);
     }
-  }, [exportPayload, sharePasscode, showToast]);
+  }, [exportPayload, hasGiftCard, scrubGiftAfterShare, sharePasscode, showToast]);
 
   const handleDownloadHtml = useCallback(async () => {
     try {
@@ -653,20 +719,68 @@ export function CardViewer({
             </div>
 
             <div className="space-y-3">
+              {hasGiftCard && (
+                <div
+                  data-gift-card-e2ee-banner="true"
+                  className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.08] p-3 text-left dark:border-emerald-400/25 dark:bg-emerald-400/10"
+                >
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div className="text-[11.5px] leading-snug text-neutral-700 dark:text-neutral-200">
+                    <p className="font-semibold text-neutral-900 dark:text-white">
+                      End-to-End Encrypted Gift Card
+                    </p>
+                    <p className="mt-0.5 text-neutral-600 dark:text-neutral-300">
+                      A passcode ({MIN_GIFT_CARD_PASSCODE_LENGTH}+ characters) is required. Your gift card code is encrypted with AES-256-GCM in your browser—our server never sees your passcode or code.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <label className="block">
                 <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300">
                   <Lock className="h-3.5 w-3.5" />
-                  <span>Passcode Lock (optional)</span>
+                  <span>
+                    Passcode / Passphrase{" "}
+                    {hasGiftCard
+                      ? `(required · ${MIN_GIFT_CARD_PASSCODE_LENGTH}+ characters)`
+                      : "(optional)"}
+                  </span>
                 </span>
                 <input
                   type="text"
                   value={sharePasscode}
                   onChange={(e) => setSharePasscode(e.target.value)}
                   data-share-passcode-input="true"
-                  placeholder="Optional passcode"
+                  required={hasGiftCard}
+                  minLength={hasGiftCard ? MIN_GIFT_CARD_PASSCODE_LENGTH : undefined}
+                  placeholder={
+                    hasGiftCard
+                      ? `Required passphrase (${MIN_GIFT_CARD_PASSCODE_LENGTH}+ characters)`
+                      : "Optional passcode"
+                  }
                   className="w-full rounded-xl border border-black/12 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-[#b91c1c] focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
                 />
+                {hasGiftCard &&
+                  sharePasscode.trim().length > 0 &&
+                  sharePasscode.trim().length < MIN_GIFT_CARD_PASSCODE_LENGTH && (
+                    <span className="mt-1 block text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      Enter {MIN_GIFT_CARD_PASSCODE_LENGTH - sharePasscode.trim().length} more character
+                      {MIN_GIFT_CARD_PASSCODE_LENGTH - sharePasscode.trim().length === 1 ? "" : "s"}
+                    </span>
+                  )}
               </label>
+
+              {!sharedUrl && hasGiftCard && (
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-neutral-600 dark:text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={scrubGiftAfterShare}
+                    onChange={(e) => setScrubGiftAfterShare(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-neutral-300 accent-emerald-600"
+                  />
+                  <span>Remove gift card code from this tab&apos;s URL after sharing</span>
+                </label>
+              )}
 
               {shareError && (
                 <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
@@ -711,14 +825,27 @@ export function CardViewer({
                         : "Special Delivery — Greeting Card"}
                     </div>
                     <div className="text-[11px] text-white/75">
-                      Tap to unseal your interactive card.
+                      {hasGiftCard || sharePasscode.trim()
+                        ? "Enter your passcode to unseal your interactive card."
+                        : "Tap to unseal your interactive card."}
                     </div>
                   </div>
+
+                  {(hasGiftCard || sharePasscode.trim().length > 0) && (
+                    <p className="text-[11px] leading-snug text-neutral-600 dark:text-neutral-300">
+                      Send the passcode separately—avoid pasting both the link and passcode in the same chat.
+                    </p>
+                  )}
+                  {scrubbedLocalNotice && (
+                    <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                      Gift card code removed from this tab&apos;s URL hash.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <button
                   type="button"
-                  disabled={shareSaving}
+                  disabled={shareSaving || !meetsGiftPasscodeRequirement}
                   data-create-share-link="true"
                   onClick={handleCreateShortLink}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-neutral-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"

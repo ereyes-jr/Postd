@@ -10,6 +10,7 @@ export interface StoredCardMeta {
   themeId: string;
   envelopeThemeId: EnvelopeThemeId;
   isLocked: boolean;
+  clientAuthSalt: string | null;
   createdAt: number;
 }
 
@@ -21,8 +22,17 @@ interface StoredCardRecord {
   payload_json: string;
   passcode_salt: string | null;
   passcode_hash: string | null;
+  client_auth_salt?: string | null;
+  failed_attempts?: number;
+  locked_until?: number;
   created_at: number;
 }
+
+export type UnlockCardResult =
+  | { status: "ok"; payload: CardPayload }
+  | { status: "not_found" }
+  | { status: "invalid"; attemptsRemaining: number }
+  | { status: "locked"; retryAfterSec: number };
 
 interface D1QueryResponse<T = Record<string, unknown>> {
   success?: boolean;
@@ -36,6 +46,7 @@ interface D1QueryResponse<T = Record<string, unknown>> {
 const LOCAL_STORE_PATH = path.join(process.cwd(), ".data", "cards.json");
 const LOCAL_DRAFTS_PATH = path.join(process.cwd(), ".data", "drafts.json");
 const ID_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface StoredDraftRecord {
   id: string;
@@ -46,10 +57,10 @@ interface StoredDraftRecord {
 let d1Initialized = false;
 
 export function isValidCardId(id: string): boolean {
-  return /^[a-z0-9]{6,20}$/.test(id);
+  return /^[a-z0-9]{6,24}$/.test(id);
 }
 
-function generateCardId(length = 10): string {
+function generateCardId(length = 16): string {
   const bytes = crypto.randomBytes(length);
   let out = "";
   for (let i = 0; i < length; i++) {
@@ -126,9 +137,26 @@ async function ensureD1Schema(): Promise<void> {
       payload_json TEXT NOT NULL,
       passcode_salt TEXT,
       passcode_hash TEXT,
+      client_auth_salt TEXT,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
     )`,
   );
+
+  // Idempotent migrations for existing D1 databases
+  for (const alterSql of [
+    "ALTER TABLE cards ADD COLUMN client_auth_salt TEXT",
+    "ALTER TABLE cards ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE cards ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0",
+  ]) {
+    try {
+      await d1Query(alterSql);
+    } catch {
+      // Column already exists
+    }
+  }
+
   await d1Query(
     `CREATE TABLE IF NOT EXISTS drafts (
       id TEXT PRIMARY KEY,
@@ -168,6 +196,7 @@ function recordToMeta(row: Omit<StoredCardRecord, "payload_json">): StoredCardMe
     themeId: row.theme_id || "default",
     envelopeThemeId: normalizeEnvelopeThemeId(row.envelope_theme_id),
     isLocked: Boolean(row.passcode_hash && row.passcode_salt),
+    clientAuthSalt: row.client_auth_salt ?? null,
     createdAt: Number(row.created_at) || Date.now(),
   };
 }
@@ -182,14 +211,60 @@ function parsePayloadJson(raw: string): CardPayload | null {
   }
 }
 
+function stripSensitiveDraftFields(payload: CardPayload): CardPayload {
+  const safePayload: CardPayload = { ...payload };
+  delete safePayload.giftCard;
+  delete safePayload.encryptedGiftCard;
+  return safePayload;
+}
+
+async function persistLockState(
+  id: string,
+  failedAttempts: number,
+  lockedUntil: number,
+): Promise<void> {
+  if (getD1Config()) {
+    await ensureD1Schema();
+    await d1Query(
+      `UPDATE cards SET failed_attempts = ?, locked_until = ? WHERE id = ?`,
+      [failedAttempts, lockedUntil, id],
+    );
+    return;
+  }
+
+  const all = await readLocalMap<StoredCardRecord>(LOCAL_STORE_PATH);
+  if (all[id]) {
+    all[id] = {
+      ...all[id],
+      failed_attempts: failedAttempts,
+      locked_until: lockedUntil,
+    };
+    await writeLocalMap(LOCAL_STORE_PATH, all);
+  }
+}
+
+export interface CreateStoredCardOptions {
+  passcode?: string;
+  authProof?: string;
+  clientAuthSalt?: string;
+}
+
 export async function createStoredCard(
   payload: CardPayload,
-  passcode?: string,
+  options?: string | CreateStoredCardOptions,
 ): Promise<{ id: string; isLocked: boolean; storage: "d1" | "local" }> {
-  const id = generateCardId(10);
-  const trimmedPass = passcode?.trim() ?? "";
-  const isLocked = trimmedPass.length > 0;
-  const creds = isLocked ? hashPasscode(trimmedPass) : null;
+  const id = generateCardId(16);
+  const resolved: CreateStoredCardOptions =
+    typeof options === "string" ? { passcode: options } : (options ?? {});
+
+  const trimmedProof = resolved.authProof?.trim() ?? "";
+  const trimmedSalt = resolved.clientAuthSalt?.trim() ?? "";
+  const trimmedPass = resolved.passcode?.trim() ?? "";
+
+  const usesZeroKnowledgeProof = trimmedProof.length > 0 && trimmedSalt.length > 0;
+  const authSecret = usesZeroKnowledgeProof ? trimmedProof : trimmedPass;
+  const isLocked = authSecret.length > 0;
+  const creds = isLocked ? hashPasscode(authSecret) : null;
 
   const record: StoredCardRecord = {
     id,
@@ -199,6 +274,9 @@ export async function createStoredCard(
     payload_json: JSON.stringify(payload),
     passcode_salt: creds?.salt ?? null,
     passcode_hash: creds?.hash ?? null,
+    client_auth_salt: usesZeroKnowledgeProof ? trimmedSalt : null,
+    failed_attempts: 0,
+    locked_until: 0,
     created_at: Date.now(),
   };
 
@@ -206,8 +284,8 @@ export async function createStoredCard(
     await ensureD1Schema();
     await d1Query(
       `INSERT INTO cards (
-        id, recipient, theme_id, envelope_theme_id, payload_json, passcode_salt, passcode_hash, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, recipient, theme_id, envelope_theme_id, payload_json, passcode_salt, passcode_hash, client_auth_salt, failed_attempts, locked_until, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         record.id,
         record.recipient,
@@ -216,6 +294,9 @@ export async function createStoredCard(
         record.payload_json,
         record.passcode_salt,
         record.passcode_hash,
+        record.client_auth_salt ?? null,
+        0,
+        0,
         record.created_at,
       ],
     );
@@ -234,7 +315,7 @@ async function getRawRecord(id: string): Promise<StoredCardRecord | null> {
   if (getD1Config()) {
     await ensureD1Schema();
     const rows = await d1Query<StoredCardRecord>(
-      `SELECT id, recipient, theme_id, envelope_theme_id, payload_json, passcode_salt, passcode_hash, created_at
+      `SELECT id, recipient, theme_id, envelope_theme_id, payload_json, passcode_salt, passcode_hash, client_auth_salt, failed_attempts, locked_until, created_at
        FROM cards WHERE id = ? LIMIT 1`,
       [id],
     );
@@ -251,7 +332,7 @@ export async function getStoredCardMeta(id: string): Promise<StoredCardMeta | nu
   if (getD1Config()) {
     await ensureD1Schema();
     const rows = await d1Query<Omit<StoredCardRecord, "payload_json">>(
-      `SELECT id, recipient, theme_id, envelope_theme_id, passcode_salt, passcode_hash, created_at
+      `SELECT id, recipient, theme_id, envelope_theme_id, passcode_salt, passcode_hash, client_auth_salt, created_at
        FROM cards WHERE id = ? LIMIT 1`,
       [id],
     );
@@ -279,30 +360,82 @@ export async function getStoredCardForViewer(
 
 export async function unlockStoredCard(
   id: string,
-  passcode: string,
-): Promise<CardPayload | null> {
+  credentials: string | { passcode?: string; authProof?: string },
+): Promise<UnlockCardResult> {
   const row = await getRawRecord(id);
-  if (!row) return null;
+  if (!row) return { status: "not_found" };
 
-  if (row.passcode_hash && row.passcode_salt) {
-    if (!passcode.trim()) return null;
-    const valid = verifyPasscode(passcode, row.passcode_salt, row.passcode_hash);
-    if (!valid) return null;
+  const now = Date.now();
+  const lockedUntil = Number(row.locked_until) || 0;
+  if (lockedUntil > now) {
+    return {
+      status: "locked",
+      retryAfterSec: Math.max(1, Math.ceil((lockedUntil - now) / 1000)),
+    };
   }
 
-  return parsePayloadJson(row.payload_json);
+  const resolved =
+    typeof credentials === "string" ? { passcode: credentials } : credentials;
+
+  if (row.passcode_hash && row.passcode_salt) {
+    const candidateSecret = row.client_auth_salt
+      ? (resolved.authProof?.trim() ?? "")
+      : (resolved.passcode?.trim() ?? "");
+
+    const valid =
+      candidateSecret.length > 0 &&
+      verifyPasscode(candidateSecret, row.passcode_salt, row.passcode_hash);
+
+    if (!valid) {
+      const nextFailed = (Number(row.failed_attempts) || 0) + 1;
+      let lockDurationMs = 0;
+      if (nextFailed >= 10) {
+        lockDurationMs = 2 * 60 * 60 * 1000;
+      } else if (nextFailed >= 8) {
+        lockDurationMs = 30 * 60 * 1000;
+      } else if (nextFailed >= 5) {
+        lockDurationMs = 5 * 60 * 1000;
+      }
+      const nextLockedUntil = lockDurationMs > 0 ? now + lockDurationMs : 0;
+      await persistLockState(id, nextFailed, nextLockedUntil);
+
+      if (nextLockedUntil > now) {
+        return {
+          status: "locked",
+          retryAfterSec: Math.ceil(lockDurationMs / 1000),
+        };
+      }
+
+      const nextThreshold = nextFailed < 5 ? 5 : nextFailed < 8 ? 8 : 10;
+      return {
+        status: "invalid",
+        attemptsRemaining: Math.max(1, nextThreshold - nextFailed),
+      };
+    }
+
+    if ((Number(row.failed_attempts) || 0) > 0 || lockedUntil > 0) {
+      await persistLockState(id, 0, 0);
+    }
+  }
+
+  const payload = parsePayloadJson(row.payload_json);
+  if (!payload) return { status: "not_found" };
+  return { status: "ok", payload };
 }
 
 export async function saveTempDraft(
   payload: CardPayload,
   existingId?: string,
 ): Promise<{ id: string; updatedAt: number; storage: "d1" | "local" }> {
-  const id = existingId && isValidCardId(existingId) ? existingId : generateCardId(10);
+  const id = existingId && isValidCardId(existingId) ? existingId : generateCardId(12);
   const updatedAt = Date.now();
-  const payloadJson = JSON.stringify(payload);
+  const cutoff = updatedAt - DRAFT_TTL_MS;
+  const safePayload = stripSensitiveDraftFields(payload);
+  const payloadJson = JSON.stringify(safePayload);
 
   if (getD1Config()) {
     await ensureD1Schema();
+    await d1Query(`DELETE FROM drafts WHERE updated_at < ?`, [cutoff]);
     await d1Query(
       `INSERT INTO drafts (id, payload_json, updated_at)
        VALUES (?, ?, ?)
@@ -315,6 +448,11 @@ export async function saveTempDraft(
   }
 
   const drafts = await readLocalMap<StoredDraftRecord>(LOCAL_DRAFTS_PATH);
+  for (const [draftKey, rec] of Object.entries(drafts)) {
+    if ((Number(rec.updated_at) || 0) < cutoff) {
+      delete drafts[draftKey];
+    }
+  }
   drafts[id] = { id, payload_json: payloadJson, updated_at: updatedAt };
   await writeLocalMap(LOCAL_DRAFTS_PATH, drafts);
   return { id, updatedAt, storage: "local" };
@@ -339,11 +477,15 @@ export async function getTempDraft(
   }
 
   if (!row) return null;
+  if (Date.now() - (Number(row.updated_at) || 0) > DRAFT_TTL_MS) {
+    return null;
+  }
+
   const payload = parsePayloadJson(row.payload_json);
   if (!payload) return null;
   return {
     id: row.id,
-    payload,
+    payload: stripSensitiveDraftFields(payload),
     updatedAt: Number(row.updated_at) || Date.now(),
   };
 }

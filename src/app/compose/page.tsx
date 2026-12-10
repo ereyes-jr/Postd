@@ -515,14 +515,18 @@ function ComposeStudioInner() {
     return () => window.clearTimeout(timer);
   }, [draftPayload, activeCardId, activeCardName]);
 
-  // Push local edits to live D1 draft session whenever synced across PC <-> iPad
+  // Push local edits to live D1 draft session whenever synced across PC <-> iPhone/iPad
+  // (never transmit giftCard / encryptedGiftCard across temporary pairing drafts)
   useEffect(() => {
     if (!activeDraftId || !draftPayload || !dirtyForSyncRef.current) return undefined;
     const timer = window.setTimeout(() => {
+      const syncPayload: CardPayload = { ...draftPayload };
+      delete syncPayload.giftCard;
+      delete syncPayload.encryptedGiftCard;
       fetch(`/api/drafts/${encodeURIComponent(activeDraftId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payload: draftPayload }),
+        body: JSON.stringify({ payload: syncPayload }),
       })
         .then((res) => (res.ok ? (res.json() as Promise<{ updatedAt: number }>) : null))
         .then((data) => {
@@ -551,7 +555,10 @@ function ComposeStudioInner() {
           if (!data?.payload || dirtyForSyncRef.current) return;
           if (data.updatedAt > lastSyncedAtRef.current) {
             lastSyncedAtRef.current = data.updatedAt;
-            setDraftPayload(data.payload);
+            setDraftPayload((prev) => ({
+              ...data.payload,
+              ...(prev?.giftCard ? { giftCard: prev.giftCard } : {}),
+            }));
           }
         })
         .catch(() => {});
@@ -561,11 +568,14 @@ function ComposeStudioInner() {
 
   const handleOpenQr = useCallback(() => {
     setQrOpen(true);
+    const syncPayload: CardPayload = { ...payload };
+    delete syncPayload.giftCard;
+    delete syncPayload.encryptedGiftCard;
     fetch("/api/drafts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        payload,
+        payload: syncPayload,
         draftId: activeDraftId ?? undefined,
       }),
     })

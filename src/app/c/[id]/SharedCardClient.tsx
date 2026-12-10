@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Loader2, Lock } from "lucide-react";
+import { Loader2, Lock, ShieldCheck } from "lucide-react";
 import type { CardPayload } from "@/lib/cardState";
 import type { StoredCardMeta } from "@/lib/cardStore";
 import { resolveEnvelopeSpec } from "@/lib/envelopes";
+import { decryptGiftCardWithPasscode, deriveUnlockAuthProof } from "@/lib/giftCardCrypto";
 import { getThemeById } from "@/lib/themes";
 import { CardViewer } from "@/components/card/CardViewer";
 
@@ -35,17 +36,44 @@ export function SharedCardClient({ meta, initialPayload }: SharedCardClientProps
     setLoading(true);
     setError(null);
     try {
+      const trimmedPass = passcode.trim();
+      let requestBody: { passcode?: string; authProof?: string };
+      if (meta.clientAuthSalt) {
+        const authProof = await deriveUnlockAuthProof(trimmedPass, meta.clientAuthSalt);
+        requestBody = { authProof };
+      } else {
+        requestBody = { passcode: trimmedPass };
+      }
+
       const res = await fetch(`/api/cards/${encodeURIComponent(meta.id)}/unlock`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passcode }),
+        body: JSON.stringify(requestBody),
       });
       const data = (await res.json()) as { payload?: CardPayload; error?: string };
       if (!res.ok || !data.payload) {
         setError(data.error || "Incorrect passcode");
         return;
       }
-      setUnlockedPayload(data.payload);
+
+      let resolvedPayload: CardPayload = data.payload;
+      if (resolvedPayload.encryptedGiftCard) {
+        try {
+          const decryptedGift = await decryptGiftCardWithPasscode(
+            resolvedPayload.encryptedGiftCard,
+            trimmedPass
+          );
+          const cleaned = { ...resolvedPayload };
+          delete cleaned.encryptedGiftCard;
+          cleaned.giftCard = decryptedGift;
+          resolvedPayload = cleaned;
+        } catch {
+          setError("Could not decrypt gift card payload.");
+          return;
+        }
+      }
+
+      setUnlockedPayload(resolvedPayload);
     } catch {
       setError("Could not unlock card right now.");
     } finally {
@@ -122,6 +150,13 @@ export function SharedCardClient({ meta, initialPayload }: SharedCardClientProps
             {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             <span>Unlock Card</span>
           </button>
+
+          {meta.clientAuthSalt && (
+            <p className="inline-flex items-center justify-center gap-1 pt-1 text-[10.5px] opacity-75">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Zero-knowledge passcode · Decrypted locally</span>
+            </p>
+          )}
         </form>
       </div>
     </main>

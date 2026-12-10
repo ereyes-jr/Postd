@@ -18,6 +18,7 @@ import {
   RectangleVertical,
   RotateCcw,
   Rows3,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -1201,6 +1202,14 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* Security Notice */}
+        <div className="mb-3 flex items-start gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.07] px-3 py-2 text-[11px] leading-snug text-neutral-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-neutral-200">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <span>
+            <strong>End-to-End Encrypted:</strong> Sharing a card with a gift card requires a passcode (6+ characters), and your code is encrypted in your browser before leaving your device.
+          </span>
         </div>
 
         {/* Presets */}

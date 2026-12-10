@@ -16,6 +16,20 @@ export interface GiftCardInsert {
   accentHex?: string;
 }
 
+export interface EncryptedGiftCardBlob {
+  v: 1;
+  alg: "AES-GCM";
+  kdf: "PBKDF2-SHA256";
+  iter: number;
+  salt: string;
+  iv: string;
+  ct: string;
+}
+
+export function hasGiftCardContent(giftCard?: GiftCardInsert | null): boolean {
+  return Boolean(giftCard && (giftCard.brand.trim() || giftCard.code.trim()));
+}
+
 export const CARD_VIEWBOX_WIDTH = 420;
 export const CARD_VIEWBOX_HEIGHT = 580;
 
@@ -242,6 +256,7 @@ export interface CardPayload {
   customYoutube?: CustomYoutubeInput;
   musicPlayback?: MusicPlaybackSettings;
   giftCard?: GiftCardInsert;
+  encryptedGiftCard?: EncryptedGiftCardBlob;
   stickers?: PlacedSticker[];
   recipient: string;
   greetingHeadline: string;
