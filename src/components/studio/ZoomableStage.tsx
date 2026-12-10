@@ -24,6 +24,7 @@ interface ZoomableStageProps {
   onThreeFingerTap?: () => void;
   onResetZoom?: () => void;
   allowUnzoomedOverflow?: boolean;
+  clipOverflow?: boolean;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
@@ -86,6 +87,7 @@ export function ZoomableStage({
   onThreeFingerTap,
   onResetZoom,
   allowUnzoomedOverflow = false,
+  clipOverflow = true,
   className = "",
   style,
   children,
@@ -461,7 +463,7 @@ export function ZoomableStage({
       data-zoomable-stage="true"
       onPointerDownCapture={handlePointerDownCapture}
       className={`relative flex w-full items-center justify-center ${
-        allowUnzoomedOverflow && transform.scale <= 1.02
+        !clipOverflow || (allowUnzoomedOverflow && transform.scale <= 1.02)
           ? "overflow-visible"
           : "overflow-hidden"
       } ${className}`}

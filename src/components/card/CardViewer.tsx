@@ -300,8 +300,8 @@ export function CardViewer({
     }
     setPreviewZoom((prev) => {
       if (prev.scale <= 1.02) return prev;
-      const maxX = Math.round(window.innerWidth * 0.45 * prev.scale);
-      const maxY = Math.round(window.innerHeight * 0.45 * prev.scale);
+      const maxX = Math.round(window.innerWidth * 0.65 * prev.scale);
+      const maxY = Math.round(window.innerHeight * 0.65 * prev.scale);
       return {
         ...prev,
         tx: Math.max(-maxX, Math.min(maxX, prev.tx + dx)),
@@ -607,7 +607,7 @@ export function CardViewer({
       )}
 
       {/* Interactive Keepsake Envelope -> 3D Greeting Card */}
-      <div className="relative z-20 flex w-full flex-1 items-center justify-center px-3">
+      <div className="relative z-20 flex w-full flex-1 items-stretch justify-center">
         <AnimatePresence mode="wait">
           {inEnvelope ? (
             <EnvelopeStage
@@ -631,8 +631,9 @@ export function CardViewer({
               onChange={setPreviewZoom}
               allowSingleFingerPan={previewZoom.scale > 1.05}
               allowUnzoomedOverflow
+              clipOverflow={false}
               onResetZoom={handleResetPreviewZoom}
-              className="flex-1 w-full"
+              className="flex-1 self-stretch w-full"
             >
               <CardStage
                 theme={theme}
@@ -660,7 +661,7 @@ export function CardViewer({
           role="status"
           aria-live="polite"
           data-preview-zoom-hint="true"
-          className="pointer-events-none fixed bottom-28 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-neutral-900/85 px-3.5 py-1.5 text-[11px] font-medium text-white shadow-lg backdrop-blur-xl no-print"
+          className="pointer-events-none fixed bottom-32 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-neutral-900/85 px-3.5 py-1.5 text-[11px] font-medium text-white shadow-lg backdrop-blur-xl no-print"
         >
           Drag to pan · Double-tap or press 0 to reset
         </div>

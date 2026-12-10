@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -32,6 +32,7 @@ import {
   type GiftCardInsert,
 } from "@/lib/cardState";
 import type { SaveConsentState } from "@/lib/workspaceStorage";
+import { COVER_IMAGE_GUIDELINES, inspectCoverImageFile } from "@/lib/imageUpload";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import type { CardTheme } from "@/themes/types";
 import type { GuideStyle } from "./PencilCanvas";
@@ -987,6 +988,17 @@ export function CoverArtworkModal({
 }: CoverArtworkModalProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [pastedNotice, setPastedNotice] = useState(false);
+  const [dimensionWarning, setDimensionWarning] = useState<string | null>(null);
+
+  const handleSelectedCoverFile = useCallback(
+    (file: File) => {
+      onUploadCover(file);
+      void inspectCoverImageFile(file)
+        .then((info) => setDimensionWarning(info.warning))
+        .catch(() => setDimensionWarning(null));
+    },
+    [onUploadCover],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -998,7 +1010,7 @@ export function CoverArtworkModal({
           const file = item.getAsFile();
           if (file) {
             e.preventDefault();
-            onUploadCover(file);
+            handleSelectedCoverFile(file);
             setPastedNotice(true);
             window.setTimeout(() => setPastedNotice(false), 2600);
           }
@@ -1008,7 +1020,7 @@ export function CoverArtworkModal({
     };
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [open, onUploadCover]);
+  }, [open, handleSelectedCoverFile]);
 
   useEscapeKey(open, onClose);
 
@@ -1021,7 +1033,7 @@ export function CoverArtworkModal({
       f.type.startsWith("image/"),
     );
     if (file) {
-      onUploadCover(file);
+      handleSelectedCoverFile(file);
     }
   };
 
@@ -1076,7 +1088,10 @@ export function CoverArtworkModal({
               </div>
               <button
                 type="button"
-                onClick={onClearCover}
+                onClick={() => {
+                  setDimensionWarning(null);
+                  onClearCover();
+                }}
                 className="mt-2 inline-flex items-center gap-1 rounded-full bg-rose-500/12 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-500/20"
               >
                 <Trash2 className="h-3 w-3" />
@@ -1110,6 +1125,15 @@ export function CoverArtworkModal({
             <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
               Click, drop file, or paste with Ctrl+V
             </span>
+            <span
+              data-cover-resolution-hint="true"
+              className="mt-0.5 text-[10.5px] font-medium text-neutral-600 dark:text-neutral-300"
+            >
+              Recommended: {COVER_IMAGE_GUIDELINES.recommendedWidth} × {COVER_IMAGE_GUIDELINES.recommendedHeight} px ({COVER_IMAGE_GUIDELINES.aspectLabel}) · Min {COVER_IMAGE_GUIDELINES.minWidth} × {COVER_IMAGE_GUIDELINES.minHeight} px
+            </span>
+            <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
+              Larger photos auto-resize up to {COVER_IMAGE_GUIDELINES.maxWidth} × {COVER_IMAGE_GUIDELINES.maxHeight} px
+            </span>
             <input
               type="file"
               accept="image/*"
@@ -1117,11 +1141,20 @@ export function CoverArtworkModal({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) onUploadCover(file);
+                if (file) handleSelectedCoverFile(file);
                 e.target.value = "";
               }}
             />
           </label>
+          {dimensionWarning && (
+            <p
+              role="status"
+              data-cover-dimension-warning="true"
+              className="rounded-xl bg-amber-500/12 px-3 py-2 text-[11.5px] font-medium text-amber-800 dark:text-amber-300"
+            >
+              {dimensionWarning}
+            </p>
+          )}
         </div>
       </div>
     </div>

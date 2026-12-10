@@ -14,7 +14,11 @@ import {
 } from "lucide-react";
 import { createBlankCardPayload, type CardPayload } from "@/lib/cardState";
 import { ENVELOPE_THEMES, type EnvelopeThemeId } from "@/lib/envelopes";
-import { fileToOptimizedDataUrl } from "@/lib/imageUpload";
+import {
+  COVER_IMAGE_GUIDELINES,
+  fileToOptimizedDataUrl,
+  inspectCoverImageFile,
+} from "@/lib/imageUpload";
 import { DEFAULT_MUSIC_TRACK_ID } from "@/lib/music";
 import { getAvailableThemes, PREFERRED_DEFAULT_THEME_ID } from "@/lib/themes";
 import {
@@ -150,10 +154,12 @@ export function NewCardWizardModal({
   );
   const [uploadedCoverUrl, setUploadedCoverUrl] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [coverDimensionWarning, setCoverDimensionWarning] = useState<string | null>(null);
 
   const handleClose = () => {
     setStep("choose");
     setUploadError(null);
+    setCoverDimensionWarning(null);
     onClose();
   };
 
@@ -171,9 +177,14 @@ export function NewCardWizardModal({
     e.target.value = "";
     if (!file) return;
     setUploadError(null);
+    setCoverDimensionWarning(null);
     try {
-      const dataUrl = await fileToOptimizedDataUrl(file);
+      const [dataUrl, inspection] = await Promise.all([
+        fileToOptimizedDataUrl(file),
+        inspectCoverImageFile(file).catch(() => null),
+      ]);
       setUploadedCoverUrl(dataUrl);
+      setCoverDimensionWarning(inspection?.warning ?? null);
     } catch {
       setUploadError("Could not read that image. Try a PNG or JPG photo.");
     }
@@ -483,8 +494,11 @@ export function NewCardWizardModal({
                     <p className="text-[13px] font-semibold text-neutral-900 dark:text-white">
                       Upload Your Own Front Cover
                     </p>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                      Use a photo, illustration, or custom graphic (optional)
+                    <p
+                      data-cover-resolution-hint="true"
+                      className="text-[11px] text-neutral-600 dark:text-neutral-300"
+                    >
+                      Recommended: {COVER_IMAGE_GUIDELINES.recommendedWidth} × {COVER_IMAGE_GUIDELINES.recommendedHeight} px ({COVER_IMAGE_GUIDELINES.aspectLabel}) · Min {COVER_IMAGE_GUIDELINES.minWidth} × {COVER_IMAGE_GUIDELINES.minHeight} px
                     </p>
                   </div>
                 </div>
@@ -501,7 +515,10 @@ export function NewCardWizardModal({
                   {uploadedCoverUrl && (
                     <button
                       type="button"
-                      onClick={() => setUploadedCoverUrl(null)}
+                      onClick={() => {
+                        setUploadedCoverUrl(null);
+                        setCoverDimensionWarning(null);
+                      }}
                       className="rounded-full px-3 py-1.5 text-[11.5px] font-semibold text-rose-600 hover:bg-rose-500/10"
                     >
                       Use Cardstock Instead
@@ -534,6 +551,15 @@ export function NewCardWizardModal({
                   <p className="text-xs font-medium text-neutral-600 dark:text-neutral-300">
                     Custom cover image ready
                   </p>
+                  {coverDimensionWarning && (
+                    <p
+                      role="status"
+                      data-cover-dimension-warning="true"
+                      className="rounded-xl bg-amber-500/12 px-3 py-1.5 text-center text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                    >
+                      {coverDimensionWarning}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div>

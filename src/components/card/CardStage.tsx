@@ -410,7 +410,7 @@ export function CardStage({
       onPointerCancel={handleStagePointerUp}
       onPointerLeave={handleStagePointerLeave}
       onDoubleClick={isZoomed ? onResetZoom : undefined}
-      className={`relative flex flex-1 w-full items-center justify-center select-none ${
+      className={`relative flex flex-1 min-h-full w-full items-center justify-center select-none ${
         isZoomed ? "touch-none cursor-move" : "touch-pan-y cursor-grab active:cursor-grabbing"
       }`}
       style={{ perspective: "1800px" }}
