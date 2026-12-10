@@ -10,8 +10,29 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import QRCode from "qrcode";
-import { BookOpen, Gift, ImagePlus, Maximize2, Minimize2, Minus, Music, PanelLeft, PanelRight, Plus, QrCode, Sticker, Trash2, Type } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  Gift,
+  ImagePlus,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Music,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Sparkles,
+  Sticker,
+  Trash2,
+  Type,
+  VolumeX,
+  X,
+} from "lucide-react";
 import {
   BRUSH_SIZES,
   INK_COLORS,
@@ -24,7 +45,7 @@ import {
   type StickerSurface,
 } from "@/lib/cardState";
 import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
-import { useEscapeKey } from "@/lib/useEscapeKey";
+import { setGuidedTipsEnabled, useGuidedTipsEnabled } from "@/lib/guidedTips";
 import {
   saveThemeCustomAudio,
   saveThemeCustomCover,
@@ -34,7 +55,7 @@ import {
 } from "@/lib/customOverrides";
 import { fileToOptimizedDataUrl } from "@/lib/imageUpload";
 import { ENVELOPE_THEMES, resolveEnvelopeSpec } from "@/lib/envelopes";
-import { DEFAULT_MUSIC_TRACK_ID, stopMusic } from "@/lib/music";
+import { DEFAULT_MUSIC_TRACK_ID, getMusicTrackById, stopMusic } from "@/lib/music";
 import { playBulbChime, playGiftCardSlide } from "@/lib/sound";
 import { splitSpreadStroke, type EraserKind } from "@/lib/ink";
 import {
@@ -90,7 +111,7 @@ interface StrokeHistoryStacks {
   right: InkStroke[][];
 }
 
-type StudioViewMode = "envelope" | "cover" | "spread";
+type StudioViewMode = "envelope" | "cover" | "spread" | "extras";
 type InsideZoomMode = "spread" | "left" | "right";
 
 const GUIDE_ORDER: GuideStyle[] = ["lined", "calligraphy", "dots", "off"];
@@ -153,9 +174,11 @@ function ComposeStudioInner() {
     [hashPayload, defaultPayload]
   );
 
-  // Studio All-Views Navigation & Writing Tools (always starts at Envelope first)
-  const [viewMode, setViewMode] = useState<StudioViewMode>("envelope");
-  const [activeViewTip, setActiveViewTip] = useState<StudioViewMode | null>(null);
+  // Guided 4-Step Studio Flow (1 Envelope -> 2 Cover -> 3 Inside -> 4 Extras)
+  const [viewMode, setViewMode] = useState<StudioViewMode>(() =>
+    queryScratch ? "spread" : "envelope"
+  );
+  const guidedTipsEnabled = useGuidedTipsEnabled();
   const [insideZoom, setInsideZoom] = useState<InsideZoomMode>("spread");
   const [focusCanvas, setFocusCanvas] = useState(false);
   const [stageTransform, setStageTransform] = useState<StageTransform>({
@@ -208,56 +231,19 @@ function ComposeStudioInner() {
   const [popoverCloseTick, setPopoverCloseTick] = useState(0);
   const [qrOpen, setQrOpen] = useState(false);
 
-  // Show one-time contextual spotlight per view (Envelope, Cover, Inside)
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      try {
-        if (viewMode === "envelope") {
-          const seen =
-            window.localStorage.getItem("postd-seen-tip-envelope-v1") === "1" ||
-            window.localStorage.getItem("postd-seen-view-tip-v1") === "1";
-          setActiveViewTip(seen ? null : "envelope");
-          return;
-        }
-        const key =
-          viewMode === "cover"
-            ? "postd-seen-tip-cover-v1"
-            : "postd-seen-tip-spread-v1";
-        setActiveViewTip(window.localStorage.getItem(key) === "1" ? null : viewMode);
-      } catch {
-        // Ignore restricted storage contexts
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [viewMode]);
-
-  const dismissViewTip = useCallback(() => {
-    setActiveViewTip((curr) => {
-      if (!curr) return null;
-      try {
-        if (curr === "envelope") {
-          window.localStorage.setItem("postd-seen-tip-envelope-v1", "1");
-          window.localStorage.setItem("postd-seen-view-tip-v1", "1");
-        } else if (curr === "cover") {
-          window.localStorage.setItem("postd-seen-tip-cover-v1", "1");
-        } else {
-          window.localStorage.setItem("postd-seen-tip-spread-v1", "1");
-        }
-      } catch {
-        // Ignore restricted storage contexts
-      }
-      return null;
-    });
+  const goToStep = useCallback((nextView: StudioViewMode) => {
+    setViewMode(nextView);
+    setSelectedStickerId(null);
+    if (nextView === "envelope" || nextView === "extras") {
+      setStickerMode(false);
+      setTextMode(false);
+      setEraserMode(false);
+      setSelectMode(false);
+    } else if (nextView === "cover") {
+      setTextMode(false);
+      setEraserMode(false);
+    }
   }, []);
-
-  useEscapeKey(
-    Boolean(activeViewTip && !(focusCanvas && viewMode === "spread")),
-    dismissViewTip
-  );
 
   // Pairing
   const [lanIp, setLanIp] = useState<string>(
@@ -274,6 +260,36 @@ function ComposeStudioInner() {
   const storedBulbs = useThemeCustomBulbs(theme.id);
   const storedAudio = useThemeCustomAudio(theme.id);
   const selectedTrackId = payload.musicTrackId ?? DEFAULT_MUSIC_TRACK_ID;
+
+  const activeMusicSummary = useMemo(() => {
+    if (storedAudio) {
+      return {
+        label: storedAudio.name,
+        kind: "Uploaded audio",
+        active: true,
+      };
+    }
+    if (selectedTrackId === "none") {
+      return {
+        label: "No music (Silent)",
+        kind: "Skipped",
+        active: false,
+      };
+    }
+    if (selectedTrackId === "yt-custom" && payload.customYoutube?.title) {
+      return {
+        label: payload.customYoutube.title,
+        kind: "YouTube BGM",
+        active: true,
+      };
+    }
+    const track = getMusicTrackById(selectedTrackId);
+    return {
+      label: track?.title ?? "Theme Soundtrack",
+      kind: "Curated library",
+      active: true,
+    };
+  }, [storedAudio, selectedTrackId, payload.customYoutube]);
 
   useEffect(() => () => stopMusic(), []);
 
@@ -358,6 +374,16 @@ function ComposeStudioInner() {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2600);
   }, []);
+
+  const handleToggleGuidedTips = useCallback(() => {
+    const next = !guidedTipsEnabled;
+    setGuidedTipsEnabled(next);
+    showToast(
+      next
+        ? "Guided tips enabled"
+        : "Guided tips hidden — turn back on anytime in ••• or Home Tips"
+    );
+  }, [guidedTipsEnabled, showToast]);
 
   const pairUrl = useMemo(() => {
     const base =
@@ -873,7 +899,9 @@ function ComposeStudioInner() {
       ? "calc(100dvh - 300px)"
       : textMode
         ? "calc(100dvh - 255px)"
-        : "calc(100dvh - 134px)";
+        : guidedTipsEnabled
+          ? "calc(100dvh - 172px)"
+          : "calc(100dvh - 134px)";
 
   return (
     <main
@@ -902,7 +930,11 @@ function ComposeStudioInner() {
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/85 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl"
+          className={`pointer-events-none fixed left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/85 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl ${
+            guidedTipsEnabled && !isFocusSpread && !textMode && !stickerMode
+              ? "bottom-16"
+              : "top-16"
+          }`}
         >
           {toast}
         </div>
@@ -913,11 +945,7 @@ function ComposeStudioInner() {
           homeHref="/"
           viewerHref={viewerHref}
           viewMode={viewMode}
-          onChangeViewMode={(nextView) => {
-            setViewMode(nextView);
-            if (nextView === "envelope") setStickerMode(false);
-            if (activeViewTip) dismissViewTip();
-          }}
+          onChangeViewMode={goToStep}
           themes={availableThemes}
           selectedThemeId={theme.id}
           onSelectTheme={handleSelectTheme}
@@ -926,9 +954,8 @@ function ComposeStudioInner() {
           guideStyle={guideStyle}
           onCycleGuideStyle={handleCycleGuideStyle}
           isSynced={Boolean(activeDraftId)}
-          elevateForTip={
-            activeViewTip === "envelope" || activeViewTip === "spread"
-          }
+          guidedTipsEnabled={guidedTipsEnabled}
+          onToggleGuidedTips={handleToggleGuidedTips}
           saveConsent={workspace.consent}
           onEnableSaveConsent={() => {
             setSaveConsent("accepted");
@@ -947,13 +974,11 @@ function ComposeStudioInner() {
         />
       )}
 
-      {/* Contextual Cover Row (always shows Theme Switcher + Photo + Stickers when in Cover view) */}
+      {/* Step 2 Contextual Cover Row */}
       {!isFocusSpread && viewMode === "cover" && (
         <div
           data-cover-subbar="true"
-          className={`${
-            activeViewTip === "cover" ? "z-50" : "z-20"
-          } mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/80 px-2.5 py-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80`}
+          className="z-20 mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/80 px-2.5 py-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80"
         >
           <select
             aria-label="Card theme for cover"
@@ -1034,139 +1059,53 @@ function ComposeStudioInner() {
         </div>
       )}
 
-      {/* One-Time Contextual Dimmed Spotlights for Envelope, Cover & Inside */}
-      {activeViewTip && !isFocusSpread && (
+      {/* Non-blocking Guided Step Tip Pill (re-enable anytime in ••• or Home Tips) */}
+      {guidedTipsEnabled && !isFocusSpread && !textMode && !stickerMode && (
         <div
-          onClick={dismissViewTip}
-          data-view-spotlight={activeViewTip}
-          className={`fixed inset-0 z-40 flex flex-col items-center bg-black/48 backdrop-blur-[2px] ${
-            activeViewTip === "spread"
-              ? "justify-center px-4"
-              : activeViewTip === "cover"
-                ? "pt-28"
-                : "pt-16"
-          }`}
+          data-step-tip={viewMode}
+          role="status"
+          aria-live="polite"
+          className="z-20 mx-3 mt-1.5 flex max-w-full items-center gap-2 rounded-full border border-white/25 bg-white/84 px-3.5 py-1 text-[11px] font-medium text-neutral-800 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/84 dark:text-neutral-200"
         >
-          {activeViewTip === "envelope" && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="mx-4 mt-1 flex max-w-sm flex-col items-center rounded-2xl border border-white/25 bg-white/95 p-4 text-center shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
-            >
-              <div className="-mt-5 mb-1.5 h-2.5 w-2.5 rotate-45 border-t border-l border-white/25 bg-white dark:bg-neutral-900" />
-              <p className="text-[13px] font-semibold text-neutral-900 dark:text-white">
-                Switch parts of your card up here
-              </p>
-              <p className="mt-1 text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-300">
-                Start by styling your <strong>Envelope</strong>, then tap{" "}
-                <strong>Cover</strong> or <strong>Inside</strong> at the top
-                whenever you&apos;re ready.
-              </p>
-              <button
-                type="button"
-                onClick={dismissViewTip}
-                className="mt-3 rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
-              >
-                Got it
-              </button>
-            </div>
-          )}
-
-          {activeViewTip === "cover" && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="mx-4 mt-1 flex max-w-sm flex-col items-center rounded-2xl border border-white/25 bg-white/95 p-4 text-center shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
-            >
-              <div className="-mt-5 mb-1.5 h-2.5 w-2.5 rotate-45 border-t border-l border-white/25 bg-white dark:bg-neutral-900" />
-              <p className="text-[13px] font-semibold text-neutral-900 dark:text-white">
-                Customize your front cover
-              </p>
-              <p className="mt-1 text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-300">
-                Switch themes, upload your own <strong>Cover Photo</strong>, or
-                add <strong>Stickers</strong> right from this bar. When you&apos;re
-                done, tap <strong>Inside</strong> above.
-              </p>
-              <button
-                type="button"
-                onClick={dismissViewTip}
-                className="mt-3 rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
-              >
-                Got it
-              </button>
-            </div>
-          )}
-
-          {activeViewTip === "spread" && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="flex w-full max-w-md flex-col gap-3 rounded-[24px] border border-white/25 bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
-            >
-              <div className="text-center">
-                <p className="text-[14px] font-semibold text-neutral-900 dark:text-white">
-                  Make the inside yours
-                </p>
-                <p className="mt-0.5 text-[11.5px] text-neutral-500 dark:text-neutral-400">
-                  Three helpful tools around your canvas:
-                </p>
-              </div>
-
-              <div className="space-y-2 text-left">
-                <div className="flex items-start gap-2.5 rounded-2xl border border-sky-500/20 bg-sky-500/[0.07] p-3 dark:border-sky-400/20 dark:bg-sky-400/10">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sky-600/15 text-sky-700 dark:text-sky-300">
-                    <QrCode className="h-4 w-4" />
-                  </span>
-                  <div className="text-[12px] leading-snug text-neutral-700 dark:text-neutral-200">
-                    <p className="font-semibold text-neutral-900 dark:text-white">
-                      Pair iPad via QR Code (top right •••)
-                    </p>
-                    <p className="mt-0.5 text-neutral-600 dark:text-neutral-300">
-                      Open the <strong>•••</strong> menu above and tap{" "}
-                      <strong>Pair iPad</strong> to write live with Apple Pencil
-                      across both screens.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] p-3 dark:border-amber-400/25 dark:bg-amber-400/10">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-600/15 text-amber-800 dark:text-amber-300">
-                    <Type className="h-4 w-4" />
-                  </span>
-                  <div className="text-[12px] leading-snug text-neutral-700 dark:text-neutral-200">
-                    <p className="font-semibold text-neutral-900 dark:text-white">
-                      No stylus? Type or Make Your Own Font (bottom bar)
-                    </p>
-                    <p className="mt-0.5 text-neutral-600 dark:text-neutral-300">
-                      Tap <strong>Text</strong> below to type a personal letter on
-                      the left page, or tap <strong>Make My Font</strong> to turn
-                      your handwriting into a downloadable <code>.ttf</code> font.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.07] p-3 dark:border-emerald-400/20 dark:bg-emerald-400/10">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300">
-                    <Gift className="h-4 w-4" />
-                  </span>
-                  <div className="text-[12px] leading-snug text-neutral-700 dark:text-neutral-200">
-                    <p className="font-semibold text-neutral-900 dark:text-white">
-                      Tuck in a Gift Card (bottom bar)
-                    </p>
-                    <p className="mt-0.5 text-neutral-600 dark:text-neutral-300">
-                      Tap <strong>Gift Card</strong> at the bottom to slip a
-                      surprise gift code inside—it falls out when opened.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={dismissViewTip}
-                className="w-full rounded-full bg-neutral-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
-              >
-                Got it
-              </button>
-            </div>
-          )}
+          <span>
+            {viewMode === "envelope" && (
+              <>
+                <strong>Step 1</strong> · Type who this card is for and pick an envelope color, then tap{" "}
+                <strong>Next: Front Cover</strong>.
+              </>
+            )}
+            {viewMode === "cover" && (
+              <>
+                <strong>Step 2</strong> · Switch themes, upload a cover photo, or add stickers—then tap{" "}
+                <strong>Next: Write Inside</strong>.
+              </>
+            )}
+            {viewMode === "spread" && (
+              <>
+                <strong>Step 3</strong> · Draw with Pencil/mouse, or tap <strong>Text</strong> below to type &amp; make your own font · Pair iPhone / iPad in{" "}
+                <strong>•••</strong>.
+              </>
+            )}
+            {viewMode === "extras" && (
+              <>
+                <strong>Step 4</strong> · Pick a soundtrack or slip in a gift card—or skip both and tap{" "}
+                <strong>Preview &amp; Send</strong>.
+              </>
+            )}
+          </span>
+          <button
+            type="button"
+            data-hide-step-tip="true"
+            onClick={() => {
+              setGuidedTipsEnabled(false);
+              showToast("Guided tips hidden — turn back on anytime in ••• or Home Tips");
+            }}
+            aria-label="Hide guided tips"
+            title="Hide guided tips (turn back on anytime in •••)"
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-neutral-600 transition hover:bg-black/8 dark:text-neutral-300 dark:hover:bg-white/12"
+          >
+            <X className="h-3 w-3" />
+          </button>
         </div>
       )}
 
@@ -1383,7 +1322,12 @@ function ComposeStudioInner() {
         )}
 
         {viewMode === "cover" && (
-          <div className="flex flex-col items-center gap-3">
+          <div className="flex flex-col items-center gap-2.5">
+            {!guidedTipsEnabled && (
+              <p className="text-[11px] font-medium tracking-wide text-white/75">
+                Step 2 of 4 · Customize the front cover or add stickers
+              </p>
+            )}
             <div
               onPointerDown={() => setSelectedStickerId(null)}
               data-sticker-drop-surface="front"
@@ -1429,6 +1373,11 @@ function ComposeStudioInner() {
 
         {viewMode === "envelope" && (
           <div className="flex flex-col items-center gap-3">
+            {!guidedTipsEnabled && (
+              <p className="text-[11px] font-medium tracking-wide text-white/75">
+                Step 1 of 4 · Address your envelope &amp; pick its color
+              </p>
+            )}
             <div
               className="relative flex w-[min(92vw,460px)] items-center justify-center overflow-hidden rounded-[20px] shadow-[0_24px_60px_rgba(0,0,0,0.42)] ring-1 ring-inset ring-white/25"
               style={{
@@ -1472,30 +1421,20 @@ function ComposeStudioInner() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-full border border-white/25 bg-white/85 px-3 py-1.5 backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80">
+            <div className="flex items-center gap-2 rounded-full border border-white/25 bg-white/85 px-3.5 py-1.5 backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80">
               <span className="text-xs font-medium text-neutral-600 dark:text-neutral-300">
                 To:
               </span>
               <input
                 type="text"
+                aria-label="Recipient name"
                 value={payload.recipient}
                 onChange={(e) =>
                   updatePayload((prev) => ({ ...prev, recipient: e.target.value }))
                 }
-                placeholder="Recipient name"
-                className="w-40 bg-transparent text-xs font-semibold text-neutral-900 focus:outline-none dark:text-white"
+                placeholder="Recipient name (optional)"
+                className="w-48 bg-transparent text-xs font-semibold text-neutral-900 focus:outline-none dark:text-white"
               />
-              <button
-                type="button"
-                onClick={() => {
-                  setViewMode("spread");
-                  setTextMode(true);
-                  setEraserMode(false);
-                }}
-                className="rounded-full bg-neutral-900 px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-white dark:text-neutral-900"
-              >
-                Edit Text
-              </button>
             </div>
 
             {/* Envelope Themes */}
@@ -1535,6 +1474,208 @@ function ComposeStudioInner() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {viewMode === "extras" && (
+          <div
+            data-compose-extras="true"
+            className="flex w-full max-w-2xl flex-col items-center gap-4 px-2 py-3"
+          >
+            <div className="text-center text-white">
+              <p className="inline-flex items-center gap-1.5 rounded-full border border-white/18 bg-white/10 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                <span>Step 4 of 4 · Optional Extras</span>
+              </p>
+              <h1 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">
+                Add finishing touches (or skip)
+              </h1>
+              <p className="mt-1 text-xs text-white/75 sm:text-[13px]">
+                Pair your card with a soundtrack or tuck in a digital gift card, then preview &amp; send.
+              </p>
+            </div>
+
+            <div className="grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {/* Card A: Background Music (Optional) */}
+              <section
+                aria-label="Soundtrack options"
+                className="flex flex-col justify-between gap-4 rounded-3xl border border-white/25 bg-white/90 p-5 text-left shadow-xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/90"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FA2D48]/12 text-[#FA2D48]">
+                      <Music className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                        activeMusicSummary.active
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "bg-black/6 text-neutral-600 dark:bg-white/10 dark:text-neutral-300"
+                      }`}
+                    >
+                      {activeMusicSummary.kind}
+                    </span>
+                  </div>
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-neutral-900 dark:text-white">
+                      Soundtrack
+                    </h2>
+                    <p className="mt-0.5 line-clamp-1 text-xs font-medium text-neutral-700 dark:text-neutral-200">
+                      {activeMusicSummary.label}
+                    </p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      Choose a theme-matched song, search YouTube with Smart BGM, upload an MP3, or leave silent.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-extras-pick-music="true"
+                    onClick={() => setMusicOpen(true)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+                  >
+                    <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{activeMusicSummary.active ? "Change Music" : "Pick Music"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-extras-skip-music="true"
+                    aria-pressed={!activeMusicSummary.active}
+                    onClick={() => {
+                      stopMusic();
+                      saveThemeCustomAudio(theme.id, null);
+                      updatePayload((prev) => ({
+                        ...prev,
+                        musicTrackId: "none",
+                        customYoutube: undefined,
+                      }));
+                      showToast("Card set to silent (no music)");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                      !activeMusicSummary.active
+                        ? "bg-amber-500/18 text-amber-800 ring-1 ring-amber-500/40 dark:text-amber-300"
+                        : "bg-black/6 text-neutral-700 hover:bg-black/10 dark:bg-white/10 dark:text-neutral-200"
+                    }`}
+                  >
+                    <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{!activeMusicSummary.active ? "Skipped" : "No Music"}</span>
+                  </button>
+                </div>
+              </section>
+
+              {/* Card B: Digital Gift Card (Optional) */}
+              <section
+                aria-label="Digital gift card insert"
+                className="flex flex-col justify-between gap-4 rounded-3xl border border-white/25 bg-white/90 p-5 text-left shadow-xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/90"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      <Gift className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                        payload.giftCard
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "bg-black/6 text-neutral-600 dark:bg-white/10 dark:text-neutral-300"
+                      }`}
+                    >
+                      {payload.giftCard ? "Included" : "Optional"}
+                    </span>
+                  </div>
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-neutral-900 dark:text-white">
+                      Digital Gift Card
+                    </h2>
+                    <p className="mt-0.5 line-clamp-1 text-xs font-medium text-neutral-700 dark:text-neutral-200">
+                      {payload.giftCard
+                        ? `${payload.giftCard.brand.trim() || "Gift Card"}${
+                            payload.giftCard.amount.trim()
+                              ? ` · ${payload.giftCard.amount.trim()}`
+                              : ""
+                          }`
+                        : "None tucked in yet"}
+                    </p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      Slides out inside the card as a surprise pocket when your recipient opens it.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-extras-gift-card="true"
+                    onClick={() => setGiftOpen(true)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+                  >
+                    <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{payload.giftCard ? "Edit Gift Card" : "Add Gift Card"}</span>
+                  </button>
+                  {payload.giftCard && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updatePayload((prev) => ({ ...prev, giftCard: undefined }));
+                        showToast("Removed gift card insert");
+                      }}
+                      className="inline-flex items-center justify-center rounded-full bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            {/* Quick Checklist Jump Bar */}
+            <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/75 px-3.5 py-2 text-[11.5px] shadow-sm backdrop-blur-xl dark:border-white/12 dark:bg-neutral-900/75">
+              <button
+                type="button"
+                onClick={() => goToStep("envelope")}
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/5 px-2.5 py-1 font-medium text-neutral-800 transition hover:bg-black/10 dark:bg-white/10 dark:text-neutral-100"
+              >
+                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  1. Envelope:{" "}
+                  <strong>
+                    {payload.recipient.trim()
+                      ? `For ${payload.recipient.trim()}`
+                      : "Someone Special"}
+                  </strong>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => goToStep("cover")}
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/5 px-2.5 py-1 font-medium text-neutral-800 transition hover:bg-black/10 dark:bg-white/10 dark:text-neutral-100"
+              >
+                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  2. Cover:{" "}
+                  <strong>{effectiveCover ? "Custom Photo" : theme.name}</strong>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => goToStep("spread")}
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/5 px-2.5 py-1 font-medium text-neutral-800 transition hover:bg-black/10 dark:bg-white/10 dark:text-neutral-100"
+              >
+                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  3. Inside:{" "}
+                  <strong>
+                    {payload.leftStrokes.length + payload.rightStrokes.length > 0
+                      ? `${payload.leftStrokes.length + payload.rightStrokes.length} ink strokes`
+                      : payload.leftNote?.trim()
+                        ? "Custom note"
+                        : "Card text ready"}
+                  </strong>
+                </span>
+              </button>
             </div>
           </div>
         )}
@@ -1594,15 +1735,54 @@ function ComposeStudioInner() {
           onDone={() => setTextMode(false)}
         />
       ) : (
-        <div
-          className={`pointer-events-none fixed inset-x-0 bottom-3 flex justify-center px-3 ${
-            activeViewTip === "spread" ? "z-50" : "z-30"
-          }`}
-        >
+        <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3">
           <div
             data-studio-bottom-bar="true"
             className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/84 p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.28)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/84"
           >
+            {viewMode === "envelope" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => goToStep("spread")}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                >
+                  <span>Skip to Inside</span>
+                </button>
+                <button
+                  type="button"
+                  data-step-next="cover"
+                  onClick={() => goToStep("cover")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+                >
+                  <span>Next: Front Cover</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
+            {viewMode === "cover" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => goToStep("envelope")}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Envelope</span>
+                </button>
+                <button
+                  type="button"
+                  data-step-next="spread"
+                  onClick={() => goToStep("spread")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+                >
+                  <span>Next: Write Inside</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
             {viewMode === "spread" && (
               <>
                 <div className="inline-flex rounded-full bg-black/6 p-0.5 text-[11px] font-medium dark:bg-white/10">
@@ -1713,79 +1893,77 @@ function ComposeStudioInner() {
                 </button>
 
                 <span className="h-4 w-px bg-black/12 dark:bg-white/15" />
+
+                <button
+                  type="button"
+                  data-open-stickers="true"
+                  onClick={() => {
+                    setEraserMode(false);
+                    setTextMode(false);
+                    setStickerMode(true);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                    (payload.stickers ?? []).length > 0
+                      ? "bg-amber-500/15 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200"
+                      : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                  }`}
+                >
+                  <Sticker className="h-3.5 w-3.5" />
+                  <span>
+                    Stickers
+                    {(payload.stickers ?? []).length > 0
+                      ? ` (${(payload.stickers ?? []).length})`
+                      : ""}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-open-card-text="true"
+                  onClick={() => {
+                    setSelectedStickerId(null);
+                    setEraserMode(false);
+                    setStickerMode(false);
+                    setTextMode(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                >
+                  <Type className="h-3.5 w-3.5" />
+                  <span>Text</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-step-next="extras"
+                  onClick={() => goToStep("extras")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3 py-1 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+                >
+                  <span>Next: Music &amp; Gift</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() => setMusicOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
-            >
-              <Music className="h-3.5 w-3.5" />
-              <span>Music</span>
-            </button>
-
-            <button
-              type="button"
-              data-open-stickers="true"
-              onClick={() => {
-                setEraserMode(false);
-                setTextMode(false);
-                if (viewMode === "envelope") {
-                  setViewMode("cover");
-                }
-                setStickerMode(true);
-              }}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
-                (payload.stickers ?? []).length > 0
-                  ? "bg-amber-500/15 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200"
-                  : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
-              }`}
-            >
-              <Sticker className="h-3.5 w-3.5" />
-              <span>
-                Stickers
-                {(payload.stickers ?? []).length > 0
-                  ? ` (${(payload.stickers ?? []).length})`
-                  : ""}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-open-card-text="true"
-              onClick={() => {
-                setSelectedStickerId(null);
-                setEraserMode(false);
-                setStickerMode(false);
-                if (viewMode !== "spread") {
-                  setViewMode("spread");
-                }
-                setTextMode(true);
-              }}
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
-            >
-              <Type className="h-3.5 w-3.5" />
-              <span>Text</span>
-            </button>
-
-            <button
-              type="button"
-              data-open-gift-card="true"
-              onClick={() => setGiftOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
-                payload.giftCard
-                  ? "bg-emerald-500/15 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-200"
-                  : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
-              }`}
-            >
-              <Gift className="h-3.5 w-3.5" />
-              <span>
-                {payload.giftCard?.brand?.trim()
-                  ? `Gift · ${payload.giftCard.brand.trim()}`
-                  : "Gift Card"}
-              </span>
-            </button>
+            {viewMode === "extras" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => goToStep("spread")}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Back to Inside</span>
+                </button>
+                <Link
+                  href={viewerHref}
+                  data-step-finish="true"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#FA2D48] px-4 py-1.5 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-[#e11d48]"
+                >
+                  <span>Preview &amp; Send</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}

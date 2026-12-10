@@ -17,6 +17,7 @@ import {
   Type,
   X,
 } from "lucide-react";
+import { setGuidedTipsEnabled, useGuidedTipsEnabled } from "@/lib/guidedTips";
 
 interface QuickTipItem {
   id: string;
@@ -34,9 +35,9 @@ interface QuickTipItem {
 const TIPS: QuickTipItem[] = [
   {
     id: "draw-ipad",
-    title: "Draw, Pair iPad, or Type",
-    subtitle: "Apple Pencil, touch gestures, or typed notes",
-    body: "Sketch across both inside pages or open Pair iPad to write live with Apple Pencil. No stylus? Tap Text at the bottom to type a personal letter on the left page instead.",
+    title: "Draw, Pair iPhone / iPad, or Type",
+    subtitle: "Finger, Apple Pencil, or typed notes",
+    body: "Sketch across both inside pages or open Pair iPhone / iPad in ••• to write live with your finger or Apple Pencil. No stylus? Tap Text at the bottom to type a personal letter on the left page instead.",
     highlights: [
       "Pinch to zoom (100%–400%), 2-finger tap to Undo, 3-finger tap to Redo",
       "Use Text mode to write inside both the Left & Right pages with S/M/L sizing",
@@ -78,9 +79,9 @@ const TIPS: QuickTipItem[] = [
   },
   {
     id: "soundtracks-bgm",
-    title: "Soundtracks & Smart BGM",
-    subtitle: "Theme-matched songs & seamless game loops",
-    body: "Pick from curated suggestions matched to your card theme, search YouTube directly, or upload a 15-second clip from your device.",
+    title: "Step 4 · Soundtracks & Smart BGM",
+    subtitle: "Theme-matched songs & seamless loops (or skip)",
+    body: "In Step 4 (Extras), pick from curated suggestions matched to your card theme, search YouTube directly, upload a clip—or tap Skip if you want a silent card.",
     highlights: [
       "Set exact Start and End timestamps for the favorite part of a track",
       "Smart BGM plays intros once and loops cleanly without awkward silence",
@@ -92,9 +93,9 @@ const TIPS: QuickTipItem[] = [
   },
   {
     id: "gift-card",
-    title: "Tuck In a Gift Card",
-    subtitle: "Interactive pull-out gift pocket inside",
-    body: "Open Gift Card in Compose to slip in a coffee, gaming, or store code—plus an optional redemption link your recipient can copy with one tap.",
+    title: "Step 4 · Tuck In a Gift Card",
+    subtitle: "Optional interactive pull-out gift pocket inside",
+    body: "In Step 4 (Extras), slip in a coffee, gaming, or store code—plus an optional redemption link your recipient can copy with one tap.",
     highlights: [
       "Slides out smoothly when the card is opened in 3D view",
       "Great for pairing handwritten wishes with digital treats",
@@ -120,9 +121,9 @@ const TIPS: QuickTipItem[] = [
   },
   {
     id: "send-share",
-    title: "Send & Share Anywhere",
-    subtitle: "Online link, printable duplex PDF, or offline HTML",
-    body: "Tap Preview when your card is ready, then open the Sharing options in the bottom dock to deliver it however you like.",
+    title: "Follow the 4 Steps, Then Send",
+    subtitle: "1 Envelope → 2 Cover → 3 Inside → 4 Extras",
+    body: "Follow the Next buttons at the bottom of Compose from Envelope to Preview & Send (or jump straight to any step at the top).",
     highlights: [
       "Create a share link (with an optional secret passcode to unseal)",
       "Download a print-ready duplex PDF for physical folded cardstock",
@@ -136,6 +137,7 @@ const TIPS: QuickTipItem[] = [
 
 export function QuickStartTips({ onClose }: { onClose?: () => void } = {}) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const guidedTipsEnabled = useGuidedTipsEnabled();
   const current = TIPS[activeIndex];
   const HeroIcon = current.icon;
 
@@ -310,6 +312,31 @@ export function QuickStartTips({ onClose }: { onClose?: () => void } = {}) {
             </button>
           );
         })}
+      </div>
+
+      {/* Compose Guided Step Tips Toggle */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-black/[0.03] px-4 py-3 dark:border-white/10 dark:bg-white/[0.04]">
+        <div className="min-w-0">
+          <p className="text-[12.5px] font-semibold text-neutral-900 dark:text-white">
+            Compose Step-by-Step Tips
+          </p>
+          <p className="text-[11px] text-neutral-600 dark:text-neutral-300">
+            Show helpful step tips while making a card in Compose (also toggleable anytime in •••).
+          </p>
+        </div>
+        <button
+          type="button"
+          data-home-toggle-guided-tips="true"
+          aria-pressed={guidedTipsEnabled}
+          onClick={() => setGuidedTipsEnabled(!guidedTipsEnabled)}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+            guidedTipsEnabled
+              ? "bg-emerald-600 text-white hover:bg-emerald-700"
+              : "bg-black/8 text-neutral-700 hover:bg-black/14 dark:bg-white/12 dark:text-neutral-200 dark:hover:bg-white/20"
+          }`}
+        >
+          {guidedTipsEnabled ? "Tips On" : "Tips Off"}
+        </button>
       </div>
     </section>
   );

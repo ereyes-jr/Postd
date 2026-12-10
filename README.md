@@ -22,7 +22,7 @@ An open-source (MIT-licensed), local-first Next.js interactive 3D greeting card 
   - Clean workspace across **Envelope**, **Cover**, and **Inside** views.
   - Continuous cross-spread Apple Pencil vector drawing (`perfect-freehand`) with pressure, tilt shading, circular color wheel, Object & Pixel erasing, writing guides, and `2`-finger Undo / `3`-finger Redo.
   - **Typed Left-Page Notes** (with 1:1 Compose-to-Preview `cqw` typography parity) alongside custom **Handwriting Font Maker** (`/font-maker` & in-Compose modal) with QR phone sync and downloadable `.ttf` font export embedded directly inside cards and offline keepsakes.
-  - Live PC ↔ iPad QR pairing over your local network.
+  - Live PC ↔ iPhone / iPad QR pairing over your local network.
   - Draggable stickers across front cover, left, and right panels + custom photo covers.
   - Soundtrack **Library** with theme-matched suggestions, YouTube search, **Smart BGM** chapter/heat-curve loop analysis, custom audio uploads, and Sound Check loudness leveling.
 - **3D Preview & Delivery (`/card` & `/c/[id]`)**
@@ -45,7 +45,7 @@ To pair an iPad on the same Wi-Fi network:
 npm run dev:lan
 ```
 
-Then open `/compose` on desktop, open **••• → Pair iPad**, and scan the QR code with your iPad Camera.
+Then open `/compose` on desktop, open **••• → Pair iPhone / iPad**, and scan the QR code with your iPhone or iPad Camera.
 
 ## Deploying to Vercel
 

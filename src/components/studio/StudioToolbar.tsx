@@ -9,6 +9,7 @@ import {
   Hand,
   ImagePlus,
   LayoutGrid,
+  Lightbulb,
   Mail,
   MoreHorizontal,
   PenTool,
@@ -17,6 +18,7 @@ import {
   RectangleVertical,
   RotateCcw,
   Rows3,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -40,7 +42,7 @@ const GUIDE_LABELS: Record<GuideStyle, string> = {
   off: "No Lines",
 };
 
-export type ComposeViewOption = "envelope" | "cover" | "spread";
+export type ComposeViewOption = "envelope" | "cover" | "spread" | "extras";
 
 interface StudioTopBarProps {
   homeHref?: string;
@@ -56,6 +58,8 @@ interface StudioTopBarProps {
   onCycleGuideStyle: () => void;
   isSynced?: boolean;
   elevateForTip?: boolean;
+  guidedTipsEnabled?: boolean;
+  onToggleGuidedTips?: () => void;
   saveConsent?: SaveConsentState;
   onEnableSaveConsent?: () => void;
   onResetDraft?: () => void;
@@ -78,6 +82,8 @@ export function StudioTopBar({
   onCycleGuideStyle,
   isSynced = false,
   elevateForTip = false,
+  guidedTipsEnabled = true,
+  onToggleGuidedTips,
   saveConsent = "accepted",
   onEnableSaveConsent,
   onResetDraft,
@@ -123,17 +129,18 @@ export function StudioTopBar({
         <span>My Cards</span>
       </Link>
 
-      {/* 2. Surface Switcher: Envelope | Cover | Inside */}
+      {/* 2. Guided Step Switcher: 1 Envelope · 2 Cover · 3 Inside · 4 Extras */}
       <nav
-        aria-label="Card views"
+        aria-label="Card creation steps"
         data-compose-views="true"
-        className="inline-flex items-center gap-0.5 rounded-full border border-white/25 bg-white/78 p-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/78"
+        className="inline-flex flex-wrap items-center justify-center gap-0.5 rounded-full border border-white/25 bg-white/78 p-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/78"
       >
         {(
           [
-            { id: "envelope", label: "Envelope", icon: Mail },
-            { id: "cover", label: "Cover", icon: RectangleVertical },
-            { id: "spread", label: "Inside", icon: BookOpen },
+            { id: "envelope", step: 1, label: "Envelope", icon: Mail },
+            { id: "cover", step: 2, label: "Cover", icon: RectangleVertical },
+            { id: "spread", step: 3, label: "Inside", icon: BookOpen },
+            { id: "extras", step: 4, label: "Extras", icon: Sparkles },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -143,14 +150,25 @@ export function StudioTopBar({
               key={item.id}
               type="button"
               data-compose-view={item.id}
+              aria-current={active ? "step" : undefined}
               onClick={() => onChangeViewMode(item.id)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition sm:px-2.5 ${
                 active
                   ? "bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900"
                   : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <span
+                aria-hidden="true"
+                className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold leading-none ${
+                  active
+                    ? "bg-white/20 text-white dark:bg-neutral-900/18 dark:text-neutral-900"
+                    : "bg-black/8 text-neutral-700 dark:bg-white/14 dark:text-neutral-200"
+                }`}
+              >
+                {item.step}
+              </span>
+              <Icon className="hidden h-3.5 w-3.5 sm:inline" aria-hidden="true" />
               <span>{item.label}</span>
             </button>
           );
@@ -280,7 +298,7 @@ export function StudioTopBar({
             >
               <span className="inline-flex items-center gap-2">
                 <QrCode className="h-3.5 w-3.5 text-neutral-500" />
-                <span>Pair iPad</span>
+                <span>Pair iPhone / iPad</span>
               </span>
               {isSynced && (
                 <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -288,6 +306,30 @@ export function StudioTopBar({
                 </span>
               )}
             </button>
+
+            {onToggleGuidedTips && (
+              <button
+                type="button"
+                data-toggle-guided-tips="true"
+                aria-pressed={Boolean(guidedTipsEnabled)}
+                onClick={onToggleGuidedTips}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Guided Tips</span>
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    guidedTipsEnabled
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : "bg-black/6 text-neutral-500 dark:bg-white/10 dark:text-neutral-400"
+                  }`}
+                >
+                  {guidedTipsEnabled ? "On" : "Off"}
+                </span>
+              </button>
+            )}
 
             {onExportBackup && (
               <button
@@ -866,10 +908,10 @@ export function QrPairingModal({
         <div className="mb-3 flex items-center justify-between text-left">
           <div>
             <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
-              Open on iPad
+              Open on iPhone or iPad
             </h2>
             <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
-              Scan with your iPad Camera to draw with Apple Pencil.
+              Scan with your iPhone or iPad Camera to draw with your finger or Apple Pencil.
             </p>
           </div>
           <button
@@ -884,14 +926,14 @@ export function QrPairingModal({
 
         <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-300">
           {isSynced
-            ? "Live sync active — Apple Pencil strokes appear here automatically."
+            ? "Live sync active — strokes drawn on your iPhone or iPad appear here automatically."
             : "Preparing live sync session…"}
         </p>
 
         <div className="mx-auto mb-3 flex h-48 w-48 items-center justify-center rounded-2xl bg-white p-2 shadow-inner">
           {qrDataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={qrDataUrl} alt="QR code to open /compose on iPad" className="h-44 w-44" />
+            <img src={qrDataUrl} alt="QR code to open /compose on iPhone or iPad" className="h-44 w-44" />
           ) : (
             <span className="text-xs text-neutral-400">Generating QR…</span>
           )}

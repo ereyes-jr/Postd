@@ -231,9 +231,9 @@ export function HandwritingFontStudio({
     return () => window.clearTimeout(timer);
   }, [draftId, fontName, weight, glyphs]);
 
-  // Poll incoming strokes written on paired phone
+  // Poll incoming strokes written on paired phone or tablet
   useEffect(() => {
-    if (!draftId || mode === "page") return undefined;
+    if (!draftId) return undefined;
     const interval = window.setInterval(() => {
       if (document.visibilityState !== "visible" || dirtyRemoteRef.current) return;
       fetch(`/api/drafts/${encodeURIComponent(draftId)}`)
@@ -255,7 +255,7 @@ export function HandwritingFontStudio({
         .catch(() => {});
     }, 1500);
     return () => window.clearInterval(interval);
-  }, [draftId, mode]);
+  }, [draftId]);
 
   useEffect(() => {
     if (!qrOpen) return undefined;
@@ -488,9 +488,10 @@ export function HandwritingFontStudio({
         </div>
 
         <div className="flex items-center gap-2">
-          {mode === "modal" && (
+          {!initialDraftId && (
             <button
               type="button"
+              data-font-qr-btn="true"
               onClick={handleOpenPhoneQr}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                 qrOpen
@@ -499,7 +500,7 @@ export function HandwritingFontStudio({
               }`}
             >
               <QrCode className="h-3.5 w-3.5" />
-              <span>Write on Phone</span>
+              <span>Pair iPhone / iPad</span>
             </button>
           )}
           {onClose && (
@@ -517,24 +518,27 @@ export function HandwritingFontStudio({
 
       {/* Scrollable Workspace */}
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-        {/* Optional QR Sync Box for Phone / Tablet */}
-        {qrOpen && mode === "modal" && (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-sky-500/25 bg-sky-500/[0.06] p-4 sm:flex-row dark:border-sky-400/25 dark:bg-sky-400/10">
+        {/* Optional QR Sync Box for iPhone / iPad */}
+        {qrOpen && !initialDraftId && (
+          <div
+            data-font-qr-panel="true"
+            className="flex flex-col items-center gap-3 rounded-2xl border border-sky-500/25 bg-sky-500/[0.06] p-4 sm:flex-row dark:border-sky-400/25 dark:bg-sky-400/10"
+          >
             {qrDataUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={qrDataUrl}
-                alt="Phone QR pairing code"
+                alt="iPhone or iPad QR pairing code"
                 className="h-32 w-32 shrink-0 rounded-xl bg-white p-1.5 shadow"
               />
             )}
             <div className="min-w-0 flex-1 space-y-1.5 text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-neutral-900 dark:text-white">
                 <Smartphone className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                <span>Draw letters on your phone</span>
+                <span>Draw letters on iPhone or iPad</span>
               </div>
               <p className="text-[11.5px] leading-relaxed text-neutral-600 dark:text-neutral-300">
-                Scan this QR code with your phone or tablet camera. Every letter you draw appears here live!
+                Scan this QR code with your iPhone or iPad camera. Every letter you draw appears here live!
               </p>
               {(hostname === "localhost" || hostname === "127.0.0.1") && (
                 <label className="flex items-center gap-2 pt-1 text-[11px] text-neutral-500">
