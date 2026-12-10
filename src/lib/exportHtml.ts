@@ -9,7 +9,9 @@ import {
 import {
   CARD_VIEWBOX_HEIGHT,
   CARD_VIEWBOX_WIDTH,
+  CUSTOM_HANDWRITING_FONT_FAMILY,
   getCardFontStack,
+  getCardTypographySizes,
   type CardPayload,
   type InkStroke,
   type PlacedSticker,
@@ -291,6 +293,19 @@ export function buildOfflineHtmlString(
   const signatureHtml = payload.signature.trim()
     ? `<p class="signature">${escapeHtml(payload.signature).replace(/\n/g, "<br/>")}</p>`
     : "";
+  const leftNoteHtml = payload.leftNote?.trim()
+    ? `<div class="left-note-wrap"><p class="left-note">${escapeHtml(
+        payload.leftNote
+      ).replace(/\n/g, "<br/>")}</p></div>`
+    : "";
+  const typo = getCardTypographySizes(payload.textSizeScale);
+  const safeCustomTtf =
+    payload.customFont?.ttfBase64 && /^[A-Za-z0-9+/=]+$/.test(payload.customFont.ttfBase64)
+      ? payload.customFont.ttfBase64
+      : "";
+  const customFontFaceCss = safeCustomTtf
+    ? `@font-face { font-family: "${CUSTOM_HANDWRITING_FONT_FAMILY}"; src: url("data:font/ttf;base64,${safeCustomTtf}") format("truetype"); font-display: swap; }\n  `
+    : "";
 
   const docTitle = payload.recipient.trim()
     ? `Greeting Card for ${escapeHtml(payload.recipient.trim())}`
@@ -314,7 +329,7 @@ export function buildOfflineHtmlString(
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>${docTitle}</title>
 <style>
-  * { box-sizing: border-box; }
+  ${customFontFaceCss}* { box-sizing: border-box; }
   html, body {
     margin: 0;
     padding: 0;
@@ -364,6 +379,8 @@ export function buildOfflineHtmlString(
     cursor: grab;
   }
   .stage-wrap:active { cursor: grabbing; }
+  .stage-wrap.is-zoomed,
+  .stage-wrap.is-zoomed:active { cursor: move; touch-action: none; }
   .orbit-wrap {
     position: relative;
     width: 0;
@@ -392,8 +409,31 @@ export function buildOfflineHtmlString(
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
     background: ${theme.palette.paperInnerBg};
   }
-  .panel-inside-left { border-radius: 18px 0 0 18px; }
-  .panel-inside-right { border-radius: 0 18px 18px 0; }
+  .panel-inside-left {
+    border-radius: 18px 0 0 18px;
+    container-type: inline-size;
+  }
+  .panel-inside-right {
+    border-radius: 0 18px 18px 0;
+    container-type: inline-size;
+  }
+  .left-note-wrap {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    padding: 12cqw 8.5cqw 7cqw;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .left-note {
+    margin: 0;
+    font-family: ${cardFontStack};
+    font-size: ${typo.leftNote};
+    line-height: 1.6;
+    text-align: ${payload.leftNoteAlign === "center" ? "center" : "left"};
+    color: rgba(62, 48, 38, 0.92);
+    word-break: break-word;
+  }
   .panel-front, .panel-back {
     background: ${theme.palette.paperBg};
   }
@@ -529,38 +569,46 @@ export function buildOfflineHtmlString(
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
-    padding: 32px 30px;
+    padding: 6.5cqw 7.5cqw;
     text-align: center;
   }
-  .motif { width: 78%; max-width: 250px; }
+  .motif { width: 76%; max-width: 240px; }
   .motif svg { width: 100%; height: auto; }
-  .greeting-block { max-width: 290px; font-family: ${cardFontStack}; }
+  .greeting-block {
+    width: 100%;
+    max-width: 82%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2.2cqw;
+    font-family: ${cardFontStack};
+  }
   .recipient-tag {
-    margin: 0 0 10px;
+    margin: 0;
     font-family: inherit;
-    font-size: 12px;
+    font-size: ${typo.recipient};
     letter-spacing: 0.16em;
     text-transform: uppercase;
     color: #7C6552;
   }
   .headline {
-    margin: 0 0 12px;
+    margin: 0;
     font-family: inherit;
-    font-size: 22px;
+    font-size: ${typo.headline};
     font-weight: 400;
     color: ${theme.palette.inkPrimary};
   }
   .body-copy {
     margin: 0;
     font-family: inherit;
-    font-size: 14px;
+    font-size: ${typo.body};
     line-height: 1.58;
     color: rgba(74, 59, 49, 0.92);
   }
   .signature {
-    margin: 14px 0 0;
+    margin: 2px 0 0;
     font-family: inherit;
-    font-size: 14px;
+    font-size: ${typo.signature};
     font-style: italic;
     color: #6B5443;
   }
@@ -585,7 +633,7 @@ export function buildOfflineHtmlString(
   }
   .dock {
     width: 100%;
-    max-width: 420px;
+    max-width: 520px;
     border-radius: 28px;
     border: 1px solid rgba(255, 255, 255, 0.28);
     background: rgba(255, 255, 255, 0.8);
@@ -620,16 +668,17 @@ export function buildOfflineHtmlString(
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
     padding-top: 8px;
     border-top: 1px solid rgba(0, 0, 0, 0.08);
   }
   .pill-btn {
     border: 0;
     border-radius: 999px;
-    padding: 8px 14px;
+    padding: 8px 12px;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -638,6 +687,28 @@ export function buildOfflineHtmlString(
   }
   .pill-btn:hover { background: rgba(0, 0, 0, 0.06); }
   .pill-btn.primary { background: #171717; color: #ffffff; }
+  .pill-btn.active { background: rgba(245, 158, 11, 0.22); color: #92400e; }
+  :focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+  input[type=range].fold-range:focus-visible { outline: 2px solid #f59e0b; outline-offset: 4px; border-radius: 9999px; }
+  .zoom-hint {
+    position: fixed;
+    left: 50%;
+    bottom: 104px;
+    transform: translateX(-50%);
+    z-index: 9;
+    pointer-events: none;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(23, 23, 23, 0.85);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 12px;
+    white-space: nowrap;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  }
   .env-stage {
     position: relative;
     z-index: 3;
@@ -852,6 +923,7 @@ ${
         <div class="panel panel-inside-left face-front">
           <div class="inner-frame"></div>
           <div class="postcard-mark">✦ Sent With Warmth</div>
+          ${leftNoteHtml}
           ${leftInkSvg}
           ${renderStaticStickersHtml(payload.stickers, "left")}
           <div class="spine-crease-left" id="creaseLeft"></div>
@@ -897,6 +969,7 @@ ${
   </div>
 </div>
 
+<div class="zoom-hint is-hidden" id="zoomHint" role="status" aria-live="polite">Drag to pan · Double-click or press 0 to reset</div>
 <div class="dock-wrap">
   <div class="dock">
     <input type="range" min="0" max="180" step="1" value="0" id="foldSlider" class="fold-range is-hidden" aria-label="Open or close card" />
@@ -904,6 +977,7 @@ ${
       <button type="button" class="pill-btn primary" id="toggleBtn">Open Envelope</button>
       <button type="button" class="pill-btn is-hidden" id="envBtn">Envelope</button>
       <button type="button" class="pill-btn is-hidden" id="replayBtn">Replay</button>
+      <button type="button" class="pill-btn is-hidden" id="zoomBtn" aria-pressed="false" aria-label="Zoom in on card inside pages">Zoom</button>
       <button type="button" class="pill-btn" id="soundBtn">Sound: On</button>
     </div>
   </div>
@@ -927,11 +1001,14 @@ ${
   var foldSlider = document.getElementById("foldSlider");
   var toggleBtn = document.getElementById("toggleBtn");
   var replayBtn = document.getElementById("replayBtn");
+  var zoomBtn = document.getElementById("zoomBtn");
+  var zoomHint = document.getElementById("zoomHint");
   var soundBtn = document.getElementById("soundBtn");
 
   var inEnvelope = true, envOpening = false;
   var targetAngle = 0, currentAngle = 0, velocity = 0;
   var targetOrbitYaw = 0, targetOrbitPitch = 0, curOrbitYaw = 0, curOrbitPitch = 0;
+  var zoomScale = 1, panX = 0, panY = 0, zoomHintDismissed = false;
   var soundOn = true, inkPlayed = false, isHovered = false;
   var panelW = 360, panelH = 497;
   var audioCtx = null;
@@ -1198,6 +1275,28 @@ ${
   resize();
   window.addEventListener("resize", resize);
 
+  function syncZoomUi() {
+    var isZoomed = zoomScale > 1.05;
+    var showZoomBtn = !inEnvelope && targetAngle >= 90;
+    zoomBtn.classList.toggle("is-hidden", !showZoomBtn);
+    zoomBtn.classList.toggle("active", isZoomed);
+    zoomBtn.setAttribute("aria-pressed", isZoomed ? "true" : "false");
+    zoomBtn.setAttribute("aria-label", isZoomed ? "Reset preview zoom" : "Zoom in on card inside pages");
+    zoomBtn.textContent = isZoomed ? Math.round(zoomScale * 100) + "%" : "Zoom";
+    stageWrap.classList.toggle("is-zoomed", isZoomed && !inEnvelope);
+    if (zoomHint) {
+      zoomHint.classList.toggle("is-hidden", inEnvelope || !isZoomed || zoomHintDismissed);
+    }
+  }
+
+  function resetZoom() {
+    zoomScale = 1;
+    panX = 0;
+    panY = 0;
+    zoomHintDismissed = false;
+    syncZoomUi();
+  }
+
   function showCardStage() {
     inEnvelope = false;
     envOpening = false;
@@ -1208,6 +1307,7 @@ ${
     envBtn.classList.remove("is-hidden");
     replayBtn.classList.remove("is-hidden");
     toggleBtn.textContent = targetAngle >= 90 ? "Close Card" : "Open Card";
+    syncZoomUi();
   }
 
   function openEnvelope() {
@@ -1226,6 +1326,7 @@ ${
   }
 
   function returnToEnvelope() {
+    resetZoom();
     setTarget(0);
     inEnvelope = true;
     envOpening = false;
@@ -1236,6 +1337,7 @@ ${
     replayBtn.classList.add("is-hidden");
     envStage.classList.remove("is-hidden");
     toggleBtn.textContent = "Open Envelope";
+    syncZoomUi();
   }
 
   function replayInk() {
@@ -1256,6 +1358,11 @@ ${
     foldSlider.value = String(targetAngle);
     toggleBtn.textContent = targetAngle >= 90 ? "Close Card" : "Open Card";
     waxSeal.classList.toggle("hidden", targetAngle >= 14);
+    if (targetAngle < 90 && zoomScale > 1.02) {
+      resetZoom();
+    } else {
+      syncZoomUi();
+    }
     if (targetAngle >= 95 && !inkPlayed) {
       inkPlayed = true;
       replayInk();
@@ -1310,8 +1417,9 @@ ${
     var thick = (1 - smoothstep(20, 150, currentAngle)) * 1.1;
     var creaseOp = 0.025 + Math.sin(radA) * 0.22 * flatOut;
 
+    var totalScale = fitScale * zoomScale;
     orbitWrap.style.transform =
-      "scale(" + fitScale.toFixed(3) + ") translateZ(" + zDolly.toFixed(1) + "px) rotateX(" + (tentPitch + curOrbitPitch).toFixed(2) + "deg) rotateY(" + curOrbitYaw.toFixed(2) + "deg)";
+      "translate3d(" + panX.toFixed(1) + "px, " + panY.toFixed(1) + "px, 0) scale(" + totalScale.toFixed(3) + ") translateZ(" + zDolly.toFixed(1) + "px) rotateX(" + (tentPitch + curOrbitPitch).toFixed(2) + "deg) rotateY(" + curOrbitYaw.toFixed(2) + "deg)";
     if (unifiedShadow) {
       unifiedShadow.style.width = spanW.toFixed(1) + "px";
       unifiedShadow.style.height = panelH.toFixed(1) + "px";
@@ -1346,6 +1454,49 @@ ${
     inkPlayed = true;
     replayInk();
   });
+  zoomBtn.addEventListener("click", function() {
+    if (zoomScale > 1.05) {
+      resetZoom();
+    } else {
+      zoomScale = 1.75;
+      panX = 0;
+      panY = 0;
+      zoomHintDismissed = false;
+      syncZoomUi();
+    }
+  });
+  stageWrap.addEventListener("dblclick", function() {
+    if (zoomScale > 1.05) resetZoom();
+  });
+  window.addEventListener("keydown", function(e) {
+    if (inEnvelope || e.metaKey || e.ctrlKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) {
+      if (t !== foldSlider) return;
+    }
+    if (e.key === "+" || e.key === "=") {
+      if (targetAngle < 90) return;
+      e.preventDefault();
+      zoomScale = Math.min(3.2, Number((zoomScale + 0.35).toFixed(2)));
+      syncZoomUi();
+    } else if (e.key === "-") {
+      if (zoomScale <= 1.02) return;
+      e.preventDefault();
+      var nextScale = Number((zoomScale - 0.35).toFixed(2));
+      if (nextScale <= 1.05) resetZoom();
+      else { zoomScale = nextScale; syncZoomUi(); }
+    } else if (e.key === "0") {
+      if (zoomScale <= 1.02) return;
+      e.preventDefault();
+      resetZoom();
+    } else if (e.key === "ArrowRight" && t !== foldSlider) {
+      e.preventDefault();
+      setTarget(180);
+    } else if (e.key === "ArrowLeft" && t !== foldSlider) {
+      e.preventDefault();
+      setTarget(0);
+    }
+  });
   soundBtn.addEventListener("click", function() {
     soundOn = !soundOn;
     soundBtn.textContent = soundOn ? "Sound: On" : "Sound: Off";
@@ -1363,19 +1514,30 @@ ${
   stageWrap.addEventListener("pointerdown", function(e) {
     if (e.target && e.target.closest && e.target.closest(".bulb-hit, .wax-seal, button, a")) return;
     drag = {
-      mode: e.shiftKey ? "orbit" : "fold",
+      mode: zoomScale > 1.05 ? "pan" : (e.shiftKey ? "orbit" : "fold"),
       x: e.clientX,
       y: e.clientY,
       startAngle: targetAngle,
       startYaw: targetOrbitYaw,
-      startPitch: targetOrbitPitch
+      startPitch: targetOrbitPitch,
+      startPanX: panX,
+      startPanY: panY
     };
   });
   window.addEventListener("pointermove", function(e) {
     if (drag) {
       var dx = e.clientX - drag.x;
       var dy = e.clientY - drag.y;
-      if (drag.mode === "orbit") {
+      if (drag.mode === "pan") {
+        var maxX = Math.round(window.innerWidth * 0.45 * zoomScale);
+        var maxY = Math.round(window.innerHeight * 0.45 * zoomScale);
+        panX = Math.max(-maxX, Math.min(maxX, drag.startPanX + dx));
+        panY = Math.max(-maxY, Math.min(maxY, drag.startPanY + dy));
+        if (!zoomHintDismissed && Math.hypot(dx, dy) > 4) {
+          zoomHintDismissed = true;
+          syncZoomUi();
+        }
+      } else if (drag.mode === "orbit") {
         targetOrbitYaw = drag.startYaw + dx * 0.45;
         targetOrbitPitch = Math.max(-45, Math.min(45, drag.startPitch - dy * 0.35));
       } else {

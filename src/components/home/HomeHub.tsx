@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
 import { getThemeById } from "@/lib/themes";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import {
   deleteSavedCard,
   duplicateSavedCard,
@@ -112,6 +113,10 @@ export function HomeHub() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  useEscapeKey(tipsOpen, () => setTipsOpen(false));
+  useEscapeKey(cookieModalOpen, () => setCookieModalOpen(false));
+  useEscapeKey(backupMenuOpen, () => setBackupMenuOpen(false));
+
   const flashToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
@@ -187,6 +192,7 @@ export function HomeHub() {
 
   return (
     <main
+      id="main-content"
       className="min-h-dvh w-full px-4 py-6 sm:px-6 sm:py-8"
       style={{
         background:
@@ -196,6 +202,8 @@ export function HomeHub() {
       {toast && (
         <div
           role="status"
+          aria-live="polite"
+          aria-atomic="true"
           className="pointer-events-none fixed top-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/90 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xl"
         >
           {toast}
@@ -330,6 +338,15 @@ export function HomeHub() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/font-maker"
+                data-open-font-maker-link="true"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-xl transition hover:bg-white/18"
+              >
+                <Pencil className="h-3.5 w-3.5 text-amber-300" />
+                <span>My Font</span>
+              </Link>
+
               <button
                 type="button"
                 data-open-tips="true"

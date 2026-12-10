@@ -19,15 +19,18 @@ An open-source (MIT-licensed), local-first Next.js interactive 3D greeting card 
   - **New Card Wizard** to start from an illustrated theme or **Build from Scratch** (pick your own envelope and front cover).
   - Built-in **Quick Start Tips** guide.
 - **Compose (`/compose`)**
-  - Clean 3-zone workspace across **Envelope**, **Cover**, and **Inside** views.
+  - Clean workspace across **Envelope**, **Cover**, and **Inside** views.
   - Continuous cross-spread Apple Pencil vector drawing (`perfect-freehand`) with pressure, tilt shading, circular color wheel, Object & Pixel erasing, writing guides, and `2`-finger Undo / `3`-finger Redo.
+  - **Typed Left-Page Notes** (with 1:1 Compose-to-Preview `cqw` typography parity) alongside custom **Handwriting Font Maker** (`/font-maker` & in-Compose modal) with QR phone sync and downloadable `.ttf` font export embedded directly inside cards and offline keepsakes.
   - Live PC ↔ iPad QR pairing over your local network.
   - Draggable stickers across front cover, left, and right panels + custom photo covers.
   - Soundtrack **Library** with theme-matched suggestions, YouTube search, **Smart BGM** chapter/heat-curve loop analysis, custom audio uploads, and Sound Check loudness leveling.
 - **3D Preview & Delivery (`/card` & `/c/[id]`)**
   - 2-step envelope unseal (break wax seal → swipe up to reveal cover art) and weighted cardstock opening spring.
+  - **Preview Zoom & Pan:** `1× ↔ 1.75×` dock toggle, pinch-to-zoom, drag-to-pan, double-click/tap reset, and keyboard shortcuts (`+`/`=`, `-`, `0`, `←`/`→`, `Space`) — supported in both live Preview and Offline `.html` exports.
+  - **Accessibility (WCAG 2.2 AA):** Global `:focus-visible` keyboard outlines, skip navigation (`#main-content`), `Escape` dismissal with focus restoration, ARIA live status/error announcements, and `prefers-reduced-motion` support.
   - Mystery pull-out **Gift Card Insert** with flip-to-reveal redemption code and link.
-  - Shareable card links (`/c/[id]`, with optional passcode), self-contained **Offline `.html`** cards (with embedded audio), and duplex bi-fold **`.pdf`** printing.
+  - Shareable card links (`/c/[id]`, with optional passcode), self-contained **Offline `.html`** cards (with embedded audio & custom fonts), and duplex bi-fold **`.pdf`** printing.
 
 ## Getting Started
 
@@ -58,6 +61,10 @@ Postd runs cleanly on Vercel using Next.js App Router with zero required externa
 1. Copy `src/themes/private.example/` to `src/themes/private/`.
 2. Customize `src/themes/private/index.ts` and export `privateThemes: CardTheme[]`.
 3. Run `npm run dev` or `npm run build` — `scripts/sync-themes.ts` automatically wires your private themes in without modifying tracked files.
+
+## Adding Featured Artist Themes & Envelopes
+
+Card themes (`src/themes/types.ts`) and envelopes (`src/lib/envelopes.ts`) support an optional `artist?: { name, handle?, url?, bio? }` field. Any public theme with `artist` set automatically appears in the **Featured Artists** section of the New Card Wizard, theme selectors, and Preview attribution pill. Recommended minimalist SVG `viewBox` dimensions are `0 0 420 580` (or `0 0 840 1160` at 2×) for front covers and closed envelopes.
 
 ## License
 

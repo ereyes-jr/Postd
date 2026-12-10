@@ -27,6 +27,9 @@ interface CardStageProps {
   onToggleBulb: (bulbId: string, index: number) => void;
   customCoverDataUrl?: string | null;
   customBulbs?: LightBulbSpec[] | null;
+  isZoomed?: boolean;
+  onPanDrag?: (dx: number, dy: number) => void;
+  onResetZoom?: () => void;
 }
 
 const FOLD_SPARKLES = Array.from({ length: 10 }, (_, i) => ({
@@ -50,6 +53,9 @@ export function CardStage({
   onToggleBulb,
   customCoverDataUrl,
   customBulbs,
+  isZoomed = false,
+  onPanDrag,
+  onResetZoom,
 }: CardStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({
@@ -62,7 +68,7 @@ export function CardStage({
 
   const dragRef = useRef<{
     active: boolean;
-    mode: "fold" | "orbit";
+    mode: "fold" | "orbit" | "pan";
     pointerId: number;
     startX: number;
     startY: number;
@@ -70,6 +76,7 @@ export function CardStage({
     startYaw: number;
     startPitch: number;
     lastX: number;
+    lastY: number;
     lastTime: number;
     vx: number;
   }>({
@@ -82,6 +89,7 @@ export function CardStage({
     startYaw: 0,
     startPitch: 0,
     lastX: 0,
+    lastY: 0,
     lastTime: 0,
     vx: 0,
   });
@@ -256,14 +264,19 @@ export function CardStage({
     if (dragRef.current.active) {
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
+      const stepDx = e.clientX - dragRef.current.lastX;
+      const stepDy = e.clientY - dragRef.current.lastY;
       const now = performance.now();
       const dt = Math.max(1, now - dragRef.current.lastTime);
-      const instVx = (e.clientX - dragRef.current.lastX) / dt;
+      const instVx = stepDx / dt;
       dragRef.current.vx = dragRef.current.vx * 0.55 + instVx * 0.45;
       dragRef.current.lastX = e.clientX;
+      dragRef.current.lastY = e.clientY;
       dragRef.current.lastTime = now;
 
-      if (dragRef.current.mode === "orbit") {
+      if (dragRef.current.mode === "pan") {
+        onPanDrag?.(stepDx, stepDy);
+      } else if (dragRef.current.mode === "orbit") {
         orbitYaw.set(dragRef.current.startYaw + dx * 0.45);
         orbitPitch.set(Math.max(-45, Math.min(45, dragRef.current.startPitch - dy * 0.35)));
       } else {
@@ -277,7 +290,7 @@ export function CardStage({
       return;
     }
 
-    if (reducedMotion || !stageRef.current) return;
+    if (reducedMotion || isZoomed || !stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
     const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
@@ -296,9 +309,14 @@ export function CardStage({
       return;
     }
 
+    // Touch pinch & single-finger pan while zoomed are handled by ZoomableStage
+    if (isZoomed && e.pointerType === "touch") {
+      return;
+    }
+
     dragRef.current = {
       active: true,
-      mode: e.shiftKey ? "orbit" : "fold",
+      mode: isZoomed ? "pan" : e.shiftKey ? "orbit" : "fold",
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
@@ -306,6 +324,7 @@ export function CardStage({
       startYaw: orbitYaw.get(),
       startPitch: orbitPitch.get(),
       lastX: e.clientX,
+      lastY: e.clientY,
       lastTime: performance.now(),
       vx: 0,
     };
@@ -370,7 +389,10 @@ export function CardStage({
       onPointerUp={handleStagePointerUp}
       onPointerCancel={handleStagePointerUp}
       onPointerLeave={handleStagePointerLeave}
-      className="relative flex flex-1 w-full items-center justify-center touch-pan-y select-none cursor-grab active:cursor-grabbing"
+      onDoubleClick={isZoomed ? onResetZoom : undefined}
+      className={`relative flex flex-1 w-full items-center justify-center select-none ${
+        isZoomed ? "touch-none cursor-move" : "touch-pan-y cursor-grab active:cursor-grabbing"
+      }`}
       style={{ perspective: "1800px" }}
     >
       {/* Outer Orbit & Tilt Wrapper centered in viewport */}

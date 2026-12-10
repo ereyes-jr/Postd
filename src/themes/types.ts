@@ -40,6 +40,13 @@ export interface ThemeAssets {
   insideRight?: string;
 }
 
+export interface ArtistCredit {
+  name: string;
+  handle?: string;
+  url?: string;
+  bio?: string;
+}
+
 export interface ThemeEnvelopeSpec {
   colorHex: string;
   flapColorHex: string;
@@ -63,6 +70,7 @@ export interface PrivateCatalogEntry {
   interactiveProps?: ThemeInteractiveProps;
   assets?: ThemeAssets;
   envelope?: ThemeEnvelopeSpec;
+  artist?: ArtistCredit;
 }
 
 export interface PrivateThemeCatalog {
@@ -111,6 +119,7 @@ export interface CardTheme {
   interactiveProps?: ThemeInteractiveProps;
   assets?: ThemeAssets;
   envelope?: ThemeEnvelopeSpec;
+  artist?: ArtistCredit;
   palette: CardThemePalette;
   defaultGreeting: CardThemeGreeting;
   bulbs: LightBulbSpec[];

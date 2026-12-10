@@ -93,6 +93,28 @@ body {
   outline: none;
 }
 
+.hig-fold-slider:focus-visible {
+  outline: 2px solid rgba(245, 158, 11, 0.95);
+  outline-offset: 4px;
+  border-radius: 9999px;
+}
+
+/* WCAG 2.2 AA Keyboard Focus Visibility (SC 2.4.7 / 2.4.11) */
+:where(
+  a,
+  button,
+  input:not([type="range"]),
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="menuitem"],
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+}
+
 .hig-fold-slider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 9999px;

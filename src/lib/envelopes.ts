@@ -1,4 +1,4 @@
-import type { CardTheme, ThemeEnvelopeSpec } from "@/themes/types";
+import type { ArtistCredit, CardTheme, ThemeEnvelopeSpec } from "@/themes/types";
 
 export type EnvelopeThemeId =
   | "match"
@@ -20,6 +20,7 @@ export interface EnvelopePreset {
   label: string;
   swatchHex: string;
   spec?: ResolvedEnvelopeSpec;
+  artist?: ArtistCredit;
 }
 
 const DEFAULT_ENVELOPE_SPEC: ResolvedEnvelopeSpec = {

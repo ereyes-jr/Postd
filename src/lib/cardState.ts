@@ -21,6 +21,15 @@ export const CARD_VIEWBOX_HEIGHT = 580;
 
 export type CardPanelSide = "left" | "right";
 
+export const CUSTOM_HANDWRITING_FONT_FAMILY = "PostdCustomHandwriting";
+
+export type CardTextSizeScale = "sm" | "md" | "lg";
+
+export interface CustomHandwritingFontEmbed {
+  name: string;
+  ttfBase64: string;
+}
+
 export type CardFontId =
   | "sf-serif"
   | "sf-pro"
@@ -29,7 +38,8 @@ export type CardFontId =
   | "playfair"
   | "lora"
   | "dm-sans"
-  | "handwritten";
+  | "handwritten"
+  | "custom-handwriting";
 
 export const CARD_FONT_OPTIONS: Array<{
   id: CardFontId;
@@ -90,10 +100,34 @@ export const CARD_FONT_OPTIONS: Array<{
 ];
 
 export function getCardFontStack(fontId?: CardFontId): string {
+  if (fontId === "custom-handwriting") {
+    return `"${CUSTOM_HANDWRITING_FONT_FAMILY}", var(--font-caveat), "Snell Roundhand", cursive`;
+  }
   return (
     CARD_FONT_OPTIONS.find((f) => f.id === fontId)?.family ??
     CARD_FONT_OPTIONS[0].family
   );
+}
+
+/**
+ * Container-query proportional typography sizes (`cqw`) so text matches 1:1
+ * between Compose Studio (whether Full Spread, Single Page, or zoomed) and 3D Preview.
+ */
+export function getCardTypographySizes(scale: CardTextSizeScale = "md"): {
+  recipient: string;
+  headline: string;
+  body: string;
+  signature: string;
+  leftNote: string;
+} {
+  const factor = scale === "sm" ? 0.86 : scale === "lg" ? 1.18 : 1;
+  return {
+    recipient: `${(3.0 * factor).toFixed(2)}cqw`,
+    headline: `${(6.0 * factor).toFixed(2)}cqw`,
+    body: `${(3.85 * factor).toFixed(2)}cqw`,
+    signature: `${(3.85 * factor).toFixed(2)}cqw`,
+    leftNote: `${(4.15 * factor).toFixed(2)}cqw`,
+  };
 }
 
 export interface CardTextPreset {
@@ -213,7 +247,16 @@ export interface CardPayload {
   greetingHeadline: string;
   greetingBody: string;
   signature: string;
+  leftNote?: string;
+  leftNoteAlign?: "left" | "center";
+  textSizeScale?: CardTextSizeScale;
   fontFamily?: CardFontId;
+  customFont?: CustomHandwritingFontEmbed;
+  customFontDraft?: {
+    name: string;
+    weight: "thin" | "regular" | "bold";
+    glyphs: Record<string, InkStroke[]>;
+  };
   leftStrokes: InkStroke[];
   rightStrokes: InkStroke[];
 }

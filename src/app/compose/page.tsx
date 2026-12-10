@@ -24,6 +24,7 @@ import {
   type StickerSurface,
 } from "@/lib/cardState";
 import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import {
   saveThemeCustomAudio,
   saveThemeCustomCover,
@@ -43,6 +44,13 @@ import {
   PREFERRED_DEFAULT_THEME_ID,
 } from "@/lib/themes";
 import { MusicPickerModal } from "@/components/studio/MusicPickerModal";
+import { HandwritingFontModal } from "@/components/studio/HandwritingFontModal";
+import {
+  buildCardSubsetFontEmbed,
+  collectCardTextCharacters,
+  ensureCustomFontLoaded,
+  useSavedHandwritingFont,
+} from "@/lib/handwritingFont";
 import { type GuideStyle, PencilCanvas } from "@/components/studio/PencilCanvas";
 import { SpreadInkOverlay } from "@/components/studio/SpreadInkOverlay";
 import {
@@ -189,7 +197,9 @@ function ComposeStudioInner() {
 
   // Modals & Stickers
   const [textMode, setTextMode] = useState(false);
+  const [fontMakerOpen, setFontMakerOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
+  const savedHandwritingFont = useSavedHandwritingFont();
   const [musicOpen, setMusicOpen] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
   const [stickerMode, setStickerMode] = useState(false);
@@ -244,6 +254,11 @@ function ComposeStudioInner() {
     });
   }, []);
 
+  useEscapeKey(
+    Boolean(activeViewTip && !(focusCanvas && viewMode === "spread")),
+    dismissViewTip
+  );
+
   // Pairing
   const [lanIp, setLanIp] = useState<string>(
     process.env.NEXT_PUBLIC_LAN_IP || "127.0.0.1"
@@ -261,6 +276,38 @@ function ComposeStudioInner() {
   const selectedTrackId = payload.musicTrackId ?? DEFAULT_MUSIC_TRACK_ID;
 
   useEffect(() => () => stopMusic(), []);
+
+  useEffect(() => {
+    const base64 = payload.customFont?.ttfBase64 ?? savedHandwritingFont?.ttfBase64;
+    if (base64) {
+      void ensureCustomFontLoaded(base64);
+    }
+  }, [payload.customFont?.ttfBase64, savedHandwritingFont?.ttfBase64]);
+
+  // Keep embedded subset .ttf synced with all characters used in the card
+  const cardTextChars = useMemo(() => collectCardTextCharacters(payload), [payload]);
+  useEffect(() => {
+    if (payload.fontFamily !== "custom-handwriting" || !savedHandwritingFont) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      const nextEmbed = buildCardSubsetFontEmbed(savedHandwritingFont, cardTextChars);
+      if (nextEmbed && nextEmbed.ttfBase64 !== payload.customFont?.ttfBase64) {
+        setDraftPayload((curr) => ({
+          ...(curr ?? hashPayload ?? defaultPayload),
+          customFont: nextEmbed,
+        }));
+      }
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [
+    payload.fontFamily,
+    payload.customFont?.ttfBase64,
+    savedHandwritingFont,
+    cardTextChars,
+    hashPayload,
+    defaultPayload,
+  ]);
 
   const effectiveCover = payload.customCoverDataUrl ?? storedCover;
   const effectiveBulbs = payload.customBulbs ?? storedBulbs;
@@ -830,6 +877,7 @@ function ComposeStudioInner() {
 
   return (
     <main
+      id="main-content"
       className={`studio-no-select relative flex min-h-dvh w-full flex-col items-center justify-between overflow-hidden ${
         isFocusSpread
           ? stickerMode
@@ -850,7 +898,12 @@ function ComposeStudioInner() {
       <YouTubeAudioHost soundEnabled />
 
       {toast && (
-        <div className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/85 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/85 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl"
+        >
           {toast}
         </div>
       )}
@@ -910,13 +963,24 @@ function ComposeStudioInner() {
           >
             <optgroup label="Starter Themes">
               {availableThemes
-                .filter((t) => !t.isPrivate)
+                .filter((t) => !t.isPrivate && !t.artist)
                 .map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
                 ))}
             </optgroup>
+            {availableThemes.some((t) => !t.isPrivate && Boolean(t.artist)) && (
+              <optgroup label="Featured Artists">
+                {availableThemes
+                  .filter((t) => !t.isPrivate && Boolean(t.artist))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} — {t.artist?.name}
+                    </option>
+                  ))}
+              </optgroup>
+            )}
             {availableThemes.some((t) => t.isPrivate) && (
               <optgroup label="Collection">
                 {availableThemes
@@ -1041,7 +1105,7 @@ function ComposeStudioInner() {
                   Make the inside yours
                 </p>
                 <p className="mt-0.5 text-[11.5px] text-neutral-500 dark:text-neutral-400">
-                  Two special tools highlighted around your canvas:
+                  Three helpful tools around your canvas:
                 </p>
               </div>
 
@@ -1058,6 +1122,22 @@ function ComposeStudioInner() {
                       Open the <strong>•••</strong> menu above and tap{" "}
                       <strong>Pair iPad</strong> to write live with Apple Pencil
                       across both screens.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] p-3 dark:border-amber-400/25 dark:bg-amber-400/10">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-600/15 text-amber-800 dark:text-amber-300">
+                    <Type className="h-4 w-4" />
+                  </span>
+                  <div className="text-[12px] leading-snug text-neutral-700 dark:text-neutral-200">
+                    <p className="font-semibold text-neutral-900 dark:text-white">
+                      No stylus? Type or Make Your Own Font (bottom bar)
+                    </p>
+                    <p className="mt-0.5 text-neutral-600 dark:text-neutral-300">
+                      Tap <strong>Text</strong> below to type a personal letter on
+                      the left page, or tap <strong>Make My Font</strong> to turn
+                      your handwriting into a downloadable <code>.ttf</code> font.
                     </p>
                   </div>
                 </div>
@@ -1508,6 +1588,8 @@ function ComposeStudioInner() {
         <StudioBottomTextDock
           payload={payload}
           activeTheme={theme}
+          customFontName={savedHandwritingFont?.name}
+          onOpenFontMaker={() => setFontMakerOpen(true)}
           onUpdate={(patch) => updatePayload((prev) => ({ ...prev, ...patch }))}
           onDone={() => setTextMode(false)}
         />
@@ -1756,6 +1838,24 @@ function ComposeStudioInner() {
         giftCard={payload.giftCard}
         onSave={(giftCard) => updatePayload((prev) => ({ ...prev, giftCard }))}
         onClose={() => setGiftOpen(false)}
+      />
+
+      <HandwritingFontModal
+        open={fontMakerOpen}
+        onClose={() => setFontMakerOpen(false)}
+        cardTextSample={payload.greetingHeadline || payload.greetingBody}
+        onApplyToCard={(saved) => {
+          const embed = buildCardSubsetFontEmbed(
+            saved,
+            collectCardTextCharacters(payload),
+          );
+          updatePayload((prev) => ({
+            ...prev,
+            fontFamily: "custom-handwriting",
+            ...(embed ? { customFont: embed } : {}),
+          }));
+          showToast(`Applied "${saved.name}" font to card`);
+        }}
       />
     </main>
   );

@@ -40,6 +40,7 @@ import {
   type ThemeSuggestionInput,
   useMusicState,
 } from "@/lib/music";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import {
   analyzeAudioUrlSmartBgm,
   setMasterVolume,
@@ -287,12 +288,14 @@ export function MusicPickerModal({
     });
   }, [shelf, librarySearch, themeSuggestions]);
 
-  if (!open) return null;
-
   const handleClose = () => {
     stopMusic();
     onClose();
   };
+
+  useEscapeKey(open, handleClose);
+
+  if (!open) return null;
 
   const handleTogglePlayTrack = (
     track: MusicTrackDefinition,
@@ -1085,7 +1088,7 @@ export function MusicPickerModal({
               </div>
 
               {ytSearchError && (
-                <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                <p role="alert" className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
                   {ytSearchError}
                 </p>
               )}
@@ -1198,7 +1201,7 @@ export function MusicPickerModal({
                   </div>
                 </div>
                 {ytUrlError && (
-                  <p className="mt-1.5 text-[11px] font-medium text-rose-600">
+                  <p role="alert" className="mt-1.5 text-[11px] font-medium text-rose-600">
                     {ytUrlError}
                   </p>
                 )}
@@ -1237,7 +1240,7 @@ export function MusicPickerModal({
               </div>
 
               {uploadError && (
-                <p className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400">
+                <p role="alert" className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400">
                   {uploadError}
                 </p>
               )}

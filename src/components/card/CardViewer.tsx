@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { AnimatePresence } from "motion/react";
 import { Check, Copy, LayoutGrid, Loader2, Lock, X } from "lucide-react";
 import { createDefaultCardPayload, type CardPayload } from "@/lib/cardState";
+import { ensureCustomFontLoaded } from "@/lib/handwritingFont";
 import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
 import {
   useThemeCustomAudio,
@@ -29,6 +30,8 @@ import { GiftCardInsertOverlay } from "./GiftCardInsertOverlay";
 import { FloatingDock } from "../ui/FloatingDock";
 import { MusicPill } from "../ui/MusicPill";
 import { YouTubeAudioHost } from "../ui/YouTubeAudioHost";
+import { ZoomableStage, type StageTransform } from "../studio/ZoomableStage";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import { exportOfflineHtml, exportPrintablePdf } from "@/lib/export";
 
 function subscribeReducedMotion(cb: () => void): () => void {
@@ -92,6 +95,14 @@ export function CardViewer({
   const [shareError, setShareError] = useState<string | null>(null);
   const [sharedUrl, setSharedUrl] = useState<string | null>(null);
   const [sharedCopied, setSharedCopied] = useState<boolean>(false);
+  const [previewZoom, setPreviewZoom] = useState<StageTransform>({
+    scale: 1,
+    tx: 0,
+    ty: 0,
+  });
+  const [zoomHintDismissed, setZoomHintDismissed] = useState<boolean>(false);
+
+  useEscapeKey(shareOpen, () => setShareOpen(false));
 
   const hasAutoPlayedRef = useRef(false);
   const userPausedMusicRef = useRef(false);
@@ -120,6 +131,11 @@ export function CardViewer({
       : getMusicTrackById(selectedTrackId).title;
 
   useEffect(() => () => stopMusic(), []);
+  useEffect(() => {
+    if (payload.customFont?.ttfBase64) {
+      void ensureCustomFontLoaded(payload.customFont.ttfBase64);
+    }
+  }, [payload.customFont?.ttfBase64]);
   const effectiveCustomCover = payload.customCoverDataUrl ?? storedCustomCover;
   const effectiveCustomBulbs = payload.customBulbs ?? storedCustomBulbs;
   const activeBulbs = useMemo(
@@ -163,6 +179,14 @@ export function CardViewer({
   const handleAngleChange = useCallback(
     (nextAngle: number) => {
       setAngle(nextAngle);
+      if (nextAngle < 90) {
+        setZoomHintDismissed(false);
+        setPreviewZoom((prev) =>
+          prev.scale !== 1 || prev.tx !== 0 || prev.ty !== 0
+            ? { scale: 1, tx: 0, ty: 0 }
+            : prev
+        );
+      }
       if (nextAngle >= 95 && !hasAutoPlayedRef.current) {
         hasAutoPlayedRef.current = true;
         if (soundEnabled) {
@@ -239,7 +263,100 @@ export function CardViewer({
     setAngle(0);
     setEnvelopePhase("sealed");
     setInEnvelope(true);
+    setZoomHintDismissed(false);
+    setPreviewZoom({ scale: 1, tx: 0, ty: 0 });
   }, []);
+
+  const handleTogglePreviewZoom = useCallback(() => {
+    setZoomHintDismissed(false);
+    setPreviewZoom((prev) =>
+      prev.scale > 1.05
+        ? { scale: 1, tx: 0, ty: 0 }
+        : { scale: 1.75, tx: 0, ty: 0 }
+    );
+  }, []);
+
+  const handleResetPreviewZoom = useCallback(() => {
+    setZoomHintDismissed(false);
+    setPreviewZoom({ scale: 1, tx: 0, ty: 0 });
+  }, []);
+
+  const handlePreviewPanDrag = useCallback((dx: number, dy: number) => {
+    if (Math.hypot(dx, dy) > 1) {
+      setZoomHintDismissed(true);
+    }
+    setPreviewZoom((prev) => {
+      if (prev.scale <= 1.02) return prev;
+      const maxX = Math.round(window.innerWidth * 0.45 * prev.scale);
+      const maxY = Math.round(window.innerHeight * 0.45 * prev.scale);
+      return {
+        ...prev,
+        tx: Math.max(-maxX, Math.min(maxX, prev.tx + dx)),
+        ty: Math.max(-maxY, Math.min(maxY, prev.ty + dy)),
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (inEnvelope || shareOpen) return;
+    const handleKeyZoom = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === "+" || e.key === "=") {
+        if (angle < 90) return;
+        e.preventDefault();
+        setZoomHintDismissed(false);
+        setPreviewZoom((prev) => ({
+          ...prev,
+          scale: Math.min(3.2, Number((prev.scale + 0.35).toFixed(2))),
+        }));
+      } else if (e.key === "-") {
+        if (previewZoom.scale <= 1.02) return;
+        e.preventDefault();
+        setPreviewZoom((prev) => {
+          const next = Number((prev.scale - 0.35).toFixed(2));
+          if (next <= 1.05) {
+            setZoomHintDismissed(false);
+            return { scale: 1, tx: 0, ty: 0 };
+          }
+          return { ...prev, scale: next };
+        });
+      } else if (e.key === "0") {
+        if (previewZoom.scale <= 1.02) return;
+        e.preventDefault();
+        setZoomHintDismissed(false);
+        setPreviewZoom({ scale: 1, tx: 0, ty: 0 });
+      } else if (
+        target &&
+        (target.tagName === "BUTTON" ||
+          target.tagName === "A" ||
+          target.getAttribute("role") === "button")
+      ) {
+        return;
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        handleAngleChange(180);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        handleAngleChange(0);
+      } else if (e.key === " ") {
+        e.preventDefault();
+        handleAngleChange(angle >= 90 ? 0 : 180);
+      }
+    };
+    window.addEventListener("keydown", handleKeyZoom);
+    return () => window.removeEventListener("keydown", handleKeyZoom);
+  }, [inEnvelope, shareOpen, angle, previewZoom.scale, handleAngleChange]);
 
   const exportPayload = useMemo<CardPayload>(
     () => ({
@@ -323,6 +440,7 @@ export function CardViewer({
 
   return (
     <main
+      id="main-content"
       className="relative flex min-h-dvh w-full flex-col items-center justify-between overflow-hidden pb-28 pt-3"
       style={{ background: theme.palette.backdropGradient }}
     >
@@ -367,6 +485,27 @@ export function CardViewer({
         </Link>
       )}
 
+      {!inEnvelope && theme.artist && (
+        /^https:\/\//i.test(theme.artist.url?.trim() ?? "") ? (
+          <a
+            href={theme.artist.url!.trim()}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-artist-credit="true"
+            className="fixed top-4 right-4 z-40 inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/75 px-3 py-1.5 text-[11px] font-medium text-neutral-800 shadow-sm backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-neutral-900/75 dark:text-neutral-100 no-print"
+          >
+            <span>Art by {theme.artist.name}</span>
+          </a>
+        ) : (
+          <div
+            data-artist-credit="true"
+            className="pointer-events-none fixed top-4 right-4 z-40 inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/75 px-3 py-1.5 text-[11px] font-medium text-neutral-800 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/75 dark:text-neutral-100 no-print"
+          >
+            <span>Art by {theme.artist.name}</span>
+          </div>
+        )
+      )}
+
       {!inEnvelope && angle >= 72 && (
         <GiftCardInsertOverlay
           key={`gc-${theme.id}-${payload.giftCard?.code ?? "none"}-${playbackKey}`}
@@ -391,7 +530,12 @@ export function CardViewer({
 
       {/* Subtle status toast */}
       {toast && (
-        <div className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/80 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/25 bg-neutral-900/80 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-xl"
+        >
           {toast}
         </div>
       )}
@@ -415,23 +559,46 @@ export function CardViewer({
               onUnsealed={handleUnsealed}
             />
           ) : (
-            <CardStage
+            <ZoomableStage
               key={`card-${theme.id}`}
-              theme={theme}
-              payload={payload}
-              targetAngle={angle}
-              onAngleChange={handleAngleChange}
-              playbackKey={playbackKey}
-              soundEnabled={soundEnabled}
-              reducedMotion={reducedMotion}
-              litBulbs={litBulbs}
-              onToggleBulb={handleToggleBulb}
-              customCoverDataUrl={effectiveCustomCover}
-              customBulbs={effectiveCustomBulbs}
-            />
+              transform={previewZoom}
+              onChange={setPreviewZoom}
+              allowSingleFingerPan={previewZoom.scale > 1.05}
+              allowUnzoomedOverflow
+              onResetZoom={handleResetPreviewZoom}
+              className="flex-1 w-full"
+            >
+              <CardStage
+                theme={theme}
+                payload={payload}
+                targetAngle={angle}
+                onAngleChange={handleAngleChange}
+                playbackKey={playbackKey}
+                soundEnabled={soundEnabled}
+                reducedMotion={reducedMotion}
+                litBulbs={litBulbs}
+                onToggleBulb={handleToggleBulb}
+                customCoverDataUrl={effectiveCustomCover}
+                customBulbs={effectiveCustomBulbs}
+                isZoomed={previewZoom.scale > 1.05}
+                onPanDrag={handlePreviewPanDrag}
+                onResetZoom={handleResetPreviewZoom}
+              />
+            </ZoomableStage>
           )}
         </AnimatePresence>
       </div>
+
+      {!inEnvelope && previewZoom.scale > 1.05 && !zoomHintDismissed && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-preview-zoom-hint="true"
+          className="pointer-events-none fixed bottom-28 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-neutral-900/85 px-3.5 py-1.5 text-[11px] font-medium text-white shadow-lg backdrop-blur-xl no-print"
+        >
+          Drag to pan · Double-tap or press 0 to reset
+        </div>
+      )}
 
       <FloatingDock
         angle={angle}
@@ -449,6 +616,8 @@ export function CardViewer({
         envelopePhase={envelopePhase}
         onOpenEnvelope={() => setEnvelopeOpenTrigger((c) => c + 1)}
         onReturnToEnvelope={handleReturnToEnvelope}
+        zoomScale={previewZoom.scale}
+        onToggleZoom={handleTogglePreviewZoom}
       />
 
       {shareOpen && (
@@ -500,7 +669,7 @@ export function CardViewer({
               </label>
 
               {shareError && (
-                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
                   {shareError}
                 </p>
               )}

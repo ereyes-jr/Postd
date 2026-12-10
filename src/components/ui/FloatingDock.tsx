@@ -15,7 +15,10 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 
 interface FloatingDockProps {
   angle: number;
@@ -33,6 +36,8 @@ interface FloatingDockProps {
   envelopePhase?: "sealed" | "unsealed" | "turning";
   onOpenEnvelope?: () => void;
   onReturnToEnvelope?: () => void;
+  zoomScale?: number;
+  onToggleZoom?: () => void;
 }
 
 export function FloatingDock({
@@ -51,8 +56,11 @@ export function FloatingDock({
   envelopePhase = "sealed",
   onOpenEnvelope,
   onReturnToEnvelope,
+  zoomScale = 1,
+  onToggleZoom,
 }: FloatingDockProps) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  useEscapeKey(exportMenuOpen, () => setExportMenuOpen(false));
   const isMostlyOpen = angle >= 90;
   const progressPct = `${Math.round((angle / 180) * 100)}%`;
   const activePosture = angle < 35 ? "closed" : angle < 155 ? "book" : "flat";
@@ -151,7 +159,7 @@ export function FloatingDock({
               onClick={onReturnToEnvelope}
               title="Put card back in envelope"
               aria-label="Put card back in envelope"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] dark:text-neutral-200 dark:hover:bg-white/10"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] dark:text-neutral-200 dark:hover:bg-white/10"
             >
               <Mail className="h-4 w-4" />
             </button>
@@ -172,12 +180,45 @@ export function FloatingDock({
             </button>
           )}
 
+          {!inEnvelope && isMostlyOpen && onToggleZoom && (
+            <button
+              type="button"
+              data-preview-zoom-toggle="true"
+              onClick={onToggleZoom}
+              aria-pressed={zoomScale > 1.05}
+              title={
+                zoomScale > 1.05
+                  ? "Reset preview zoom to 100% (0)"
+                  : "Zoom in on card text & handwriting (+)"
+              }
+              aria-label={
+                zoomScale > 1.05
+                  ? "Reset preview zoom"
+                  : "Zoom in on card inside pages"
+              }
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-medium transition active:scale-[0.98] ${
+                zoomScale > 1.05
+                  ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+                  : "text-neutral-700 hover:bg-black/5 dark:text-neutral-200 dark:hover:bg-white/10"
+              }`}
+            >
+              {zoomScale > 1.05 ? (
+                <ZoomOut className="h-3.5 w-3.5" />
+              ) : (
+                <ZoomIn className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline tabular-nums">
+                {zoomScale > 1.05 ? `${Math.round(zoomScale * 100)}%` : "Zoom"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleSound}
             title={soundEnabled ? "Mute card sounds" : "Enable card sounds"}
             aria-label={soundEnabled ? "Mute card sounds" : "Enable card sounds"}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] dark:text-neutral-200 dark:hover:bg-white/10"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] dark:text-neutral-200 dark:hover:bg-white/10"
           >
             {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
@@ -185,6 +226,8 @@ export function FloatingDock({
           <div className="relative">
             <button
               type="button"
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
               onClick={() => setExportMenuOpen((v) => !v)}
               className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] dark:text-neutral-200 dark:hover:bg-white/10"
             >
@@ -209,7 +252,7 @@ export function FloatingDock({
                       <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                         Share Card
                       </div>
-                      <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                      <div className="text-[11px] text-neutral-600 dark:text-neutral-300">
                         Short link with Discord preview
                       </div>
                     </div>
@@ -229,7 +272,7 @@ export function FloatingDock({
                     <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                       Offline Card (.html)
                     </div>
-                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <div className="text-[11px] text-neutral-600 dark:text-neutral-300">
                       Self-contained interactive keepsake
                     </div>
                   </div>
@@ -249,7 +292,7 @@ export function FloatingDock({
                     <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                       {isExportingPdf ? "Generating PDF…" : "Print Bi-Fold (.pdf)"}
                     </div>
-                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <div className="text-[11px] text-neutral-600 dark:text-neutral-300">
                       Duplex US Letter fold-ready layout
                     </div>
                   </div>

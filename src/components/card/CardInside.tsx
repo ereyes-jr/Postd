@@ -2,7 +2,11 @@
 
 import { useMemo, useState } from "react";
 import type { CardTheme } from "@/themes/types";
-import { getCardFontStack, type CardPayload } from "@/lib/cardState";
+import {
+  getCardFontStack,
+  getCardTypographySizes,
+  type CardPayload,
+} from "@/lib/cardState";
 import { InkPlaybackSvg } from "./InkPlaybackSvg";
 import { StickerOverlay } from "./StickerOverlay";
 import { PocketRevealOverlay } from "./overlays/PocketRevealOverlay";
@@ -23,11 +27,19 @@ export function CardInsideLeft({
   reducedMotion,
   foldCreaseOpacity = 0,
 }: CardInsideLeftProps) {
+  const typo = getCardTypographySizes(payload.textSizeScale);
+  const fontStack = getCardFontStack(payload.fontFamily);
+  const hasLeftNote = Boolean(payload.leftNote?.trim());
+  const leftNoteAlign = payload.leftNoteAlign ?? "left";
+
   return (
     <div
       data-card-inside="left"
       className="relative h-full w-full overflow-hidden rounded-l-[18px] rounded-r-none select-none paper-grain"
-      style={{ backgroundColor: theme.palette.paperInnerBg }}
+      style={{
+        backgroundColor: theme.palette.paperInnerBg,
+        containerType: "inline-size",
+      }}
     >
       <div
         className="pointer-events-none absolute inset-[14px] rounded-[12px] border"
@@ -44,6 +56,26 @@ export function CardInsideLeft({
         </span>
       </div>
 
+      {hasLeftNote && (
+        <div
+          data-card-left-note="true"
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+          style={{ padding: "12cqw 8.5cqw 7cqw" }}
+        >
+          <p
+            className="whitespace-pre-line break-words text-[#3E3026]/92"
+            style={{
+              fontFamily: fontStack,
+              fontSize: typo.leftNote,
+              lineHeight: 1.6,
+              textAlign: leftNoteAlign,
+            }}
+          >
+            {payload.leftNote}
+          </p>
+        </div>
+      )}
+
       {payload.leftStrokes.length > 0 ? (
         <div className="relative z-10 h-full w-full">
           <InkPlaybackSvg
@@ -52,13 +84,13 @@ export function CardInsideLeft({
             instant={reducedMotion || playbackKey === 0}
           />
         </div>
-      ) : (
+      ) : !hasLeftNote ? (
         <div className="flex h-full items-center justify-center px-8 text-center">
           <p className="font-card-serif text-sm italic text-neutral-400">
             No handwritten note on this panel yet.
           </p>
         </div>
-      )}
+      ) : null}
 
       <StickerOverlay stickers={payload.stickers} surface="left" />
 
@@ -107,19 +139,27 @@ export function CardInsideRight({
   const hasGiftSlot =
     theme.animationPreset === "pocket-reveal" ||
     Boolean(theme.interactiveProps?.hasDigitalGiftSlot);
+  const typo = getCardTypographySizes(payload.textSizeScale);
+  const fontStack = getCardFontStack(payload.fontFamily);
 
   return (
     <div
       data-card-inside="right"
       className="relative h-full w-full overflow-hidden rounded-r-[18px] rounded-l-none select-none paper-grain"
-      style={{ backgroundColor: theme.palette.paperInnerBg }}
+      style={{
+        backgroundColor: theme.palette.paperInnerBg,
+        containerType: "inline-size",
+      }}
     >
       <div
         className="pointer-events-none absolute inset-[14px] rounded-[12px] border"
         style={{ borderColor: "rgba(182, 139, 66, 0.25)" }}
       />
 
-      <div className="relative z-10 flex h-full flex-col items-center justify-between px-7 py-7 text-center sm:px-9 sm:py-9">
+      <div
+        className="relative z-10 flex h-full flex-col items-center justify-between text-center"
+        style={{ padding: "6.5cqw 7.5cqw" }}
+      >
         {/* Top inside-right asset or minimalist SVG motif */}
         {showInsideAsset && insideAsset ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -128,39 +168,48 @@ export function CardInsideRight({
             alt=""
             onError={() => setFailedUrl(insideAsset)}
             draggable={false}
-            className="pointer-events-none max-h-[76px] w-[78%] max-w-[260px] object-contain"
+            className="pointer-events-none max-h-[14cqw] w-[76%] max-w-[240px] object-contain"
           />
         ) : (
           <div
-            className="pointer-events-none w-[78%] max-w-[260px] [&>svg]:h-auto [&>svg]:w-full"
+            className="pointer-events-none w-[76%] max-w-[240px] [&>svg]:h-auto [&>svg]:w-full"
             dangerouslySetInnerHTML={{ __html: motifMarkup }}
           />
         )}
 
-        {/* Greeting typography */}
+        {/* Greeting typography matched 1:1 with Compose */}
         <div
-          className="my-auto flex max-w-[300px] flex-col items-center gap-3"
-          style={{ fontFamily: getCardFontStack(payload.fontFamily) }}
+          className="my-auto flex w-full max-w-[82%] flex-col items-center"
+          style={{ fontFamily: fontStack, gap: "2.2cqw" }}
         >
           {payload.recipient.trim() ? (
-            <p className="text-xs tracking-[0.16em] uppercase text-[#7C6552]">
+            <p
+              className="tracking-[0.16em] uppercase text-[#7C6552]"
+              style={{ fontSize: typo.recipient }}
+            >
               Dear {payload.recipient.trim()},
             </p>
           ) : null}
 
           <h2
-            className="text-xl font-normal tracking-wide sm:text-2xl"
-            style={{ color: theme.palette.inkPrimary }}
+            className="font-normal tracking-wide"
+            style={{ color: theme.palette.inkPrimary, fontSize: typo.headline }}
           >
             {payload.greetingHeadline || theme.defaultGreeting.headline}
           </h2>
 
-          <p className="text-sm leading-relaxed text-[#4A3B31]/90 whitespace-pre-line">
+          <p
+            className="leading-relaxed text-[#4A3B31]/90 whitespace-pre-line"
+            style={{ fontSize: typo.body }}
+          >
             {payload.greetingBody}
           </p>
 
           {payload.signature.trim() ? (
-            <p className="pt-1 text-sm italic text-[#6B5443] whitespace-pre-line">
+            <p
+              className="pt-0.5 italic text-[#6B5443] whitespace-pre-line"
+              style={{ fontSize: typo.signature }}
+            >
               {payload.signature}
             </p>
           ) : null}

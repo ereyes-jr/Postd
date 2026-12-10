@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, type ElementType } from "react";
+import Link from "next/link";
 import {
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Gift,
@@ -12,6 +14,7 @@ import {
   Send,
   Sparkles,
   Sticker,
+  Type,
   X,
 } from "lucide-react";
 
@@ -24,22 +27,40 @@ interface QuickTipItem {
   gradient: string;
   accentBg: string;
   icon: ElementType;
+  ctaHref?: string;
+  ctaLabel?: string;
 }
 
 const TIPS: QuickTipItem[] = [
   {
     id: "draw-ipad",
-    title: "Draw & Pair Your iPad",
-    subtitle: "Natural Apple Pencil feel + touch gestures",
-    body: "Open Compose on desktop and tap Pair iPad to scan the QR code. Both screens stay in live sync so your Apple Pencil handwriting appears immediately.",
+    title: "Draw, Pair iPad, or Type",
+    subtitle: "Apple Pencil, touch gestures, or typed notes",
+    body: "Sketch across both inside pages or open Pair iPad to write live with Apple Pencil. No stylus? Tap Text at the bottom to type a personal letter on the left page instead.",
     highlights: [
-      "Pinch to zoom in for crisp vector strokes (100%–400%)",
-      "Tap with 2 fingers to Undo, 3 fingers to Redo",
-      "Use the left wheel for colors, nib size, and Object or Pixel erasing",
+      "Pinch to zoom (100%–400%), 2-finger tap to Undo, 3-finger tap to Redo",
+      "Use Text mode to write inside both the Left & Right pages with S/M/L sizing",
+      "Use the left ink wheel for colors, nib styles, and Object or Pixel erasing",
     ],
     gradient: "linear-gradient(135deg, #1E3A8A 0%, #312E81 55%, #0F172A 100%)",
     accentBg: "bg-sky-400/20 text-sky-200",
     icon: PenTool,
+  },
+  {
+    id: "handwriting-font",
+    title: "Make Your Own Handwriting Font",
+    subtitle: "Write letters on your phone, keep a real .ttf forever",
+    body: "Turn your actual handwriting into a real TrueType (.ttf) font without an iPad or stylus—scan the QR code from your phone to draw each letter comfortably, type inside Postd, or export to use anywhere.",
+    highlights: [
+      "Tap Make My Font in Text mode (or My Font at Home) and scan with your phone",
+      "Embeds seamlessly into your card so recipients see your real handwriting",
+      "Download the .ttf file anytime to install on Mac, Windows, iPad, or Canva",
+    ],
+    gradient: "linear-gradient(135deg, #7C2D12 0%, #C2410C 55%, #431407 100%)",
+    accentBg: "bg-amber-300/20 text-amber-100",
+    icon: Type,
+    ctaHref: "/font-maker",
+    ctaLabel: "Open Font Maker",
   },
   {
     id: "stickers-covers",
@@ -48,8 +69,8 @@ const TIPS: QuickTipItem[] = [
     body: "Drag any sticker directly off the bottom tray onto the front cover or inside left and right pages—then pinch, resize, or rotate it anywhere.",
     highlights: [
       "Browse Pokémon, Animal Crossing, Peanuts, Sanrio, or upload your own sticker",
-      "Upload custom front cover artwork and place interactive twinkling light bulbs",
-      "Pick matching envelopes and stationery liner styles in Card Text & Envelope",
+      "Upload custom front cover artwork or switch card themes anytime",
+      "Pick matching envelopes and stationery liner styles in Envelope view",
     ],
     gradient: "linear-gradient(135deg, #9D174D 0%, #BE185D 50%, #4C0519 100%)",
     accentBg: "bg-pink-300/20 text-pink-100",
@@ -200,6 +221,18 @@ export function QuickStartTips({ onClose }: { onClose?: () => void } = {}) {
                 </li>
               ))}
             </ul>
+            {current.ctaHref && current.ctaLabel && (
+              <div className="pt-1.5">
+                <Link
+                  href={current.ctaHref}
+                  onClick={() => onClose?.()}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[11.5px] font-semibold text-neutral-900 shadow-sm transition hover:bg-white/90"
+                >
+                  <span>{current.ctaLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
 

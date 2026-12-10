@@ -15,6 +15,7 @@ import {
   CARD_VIEWBOX_HEIGHT,
   CARD_VIEWBOX_WIDTH,
   getCardFontStack,
+  getCardTypographySizes,
   type CardPanelSide,
   type CardPayload,
   type InkStroke,
@@ -209,6 +210,16 @@ export function PencilCanvas({
     if (!registerCancelTouch) return undefined;
     return registerCancelTouch(() => {
       if (activePointerTypeRef.current === "touch") {
+        const svg = svgRef.current;
+        for (const id of [activePointerId.current, erasingPointerId.current]) {
+          if (svg && id !== null) {
+            try {
+              if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+            } catch {
+              // Ignore already-released pointers
+            }
+          }
+        }
         activePointerId.current = null;
         erasingPointerId.current = null;
         activePointerTypeRef.current = null;
@@ -494,6 +505,9 @@ export function PencilCanvas({
   };
 
   const aspect = parseAspectRatio(theme.aspectRatio);
+  const typo = getCardTypographySizes(payload.textSizeScale);
+  const leftNoteAlign = payload.leftNoteAlign ?? "left";
+  const fontStack = getCardFontStack(payload.fontFamily);
   const sizeClass = spreadJoined
     ? fillContainer
       ? "h-full w-full"
@@ -522,6 +536,7 @@ export function PencilCanvas({
       className={`relative overflow-hidden paper-grain select-none transition-shadow ${sizeClass} ${frameClass}`}
       style={{
         backgroundColor: theme.palette.paperInnerBg,
+        containerType: "inline-size",
         ...(fillContainer ? {} : { aspectRatio: `${aspect}` }),
         WebkitUserSelect: "none",
         WebkitTouchCallout: "none",
@@ -647,12 +662,86 @@ export function PencilCanvas({
         </svg>
       )}
 
+      {/* Inside Left Typed Note + Inline Text Editor */}
+      {activeSide === "left" && (textMode || Boolean(payload.leftNote?.trim())) && (
+        <div
+          className={`absolute inset-0 flex flex-col ${
+            textMode
+              ? "pointer-events-none z-25"
+              : selectMode && onEnterTextMode
+                ? "pointer-events-none z-20"
+                : "pointer-events-none z-5 opacity-92"
+          }`}
+          style={{ padding: "12cqw 8.5cqw 7cqw" }}
+        >
+          {textMode && onUpdatePayload ? (
+            <div
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onActivatePanel?.();
+              }}
+              data-inline-left-editor="true"
+              className="pointer-events-auto flex flex-1 flex-col rounded-xl border border-dashed border-amber-800/35 bg-white/45 p-3 transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20"
+            >
+              <span className="mb-1.5 block font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+                Left Page Note (Optional)
+              </span>
+              <textarea
+                data-inline-field="left-note"
+                aria-label="Inside left page note"
+                value={payload.leftNote ?? ""}
+                onChange={(e) => onUpdatePayload({ leftNote: e.target.value })}
+                placeholder="Type a personal letter or note here if you aren't drawing with a stylus…"
+                className="w-full flex-1 resize-none bg-transparent text-[#3E3026] placeholder:text-[#7C6552]/45 focus:outline-none"
+                style={{
+                  fontFamily: fontStack,
+                  fontSize: typo.leftNote,
+                  lineHeight: 1.6,
+                  textAlign: leftNoteAlign,
+                }}
+              />
+            </div>
+          ) : (
+            <div
+              onClick={
+                selectMode && onEnterTextMode
+                  ? (e) => {
+                      e.stopPropagation();
+                      onActivatePanel?.();
+                      onEnterTextMode();
+                    }
+                  : undefined
+              }
+              title={selectMode ? "Click to edit left page note" : undefined}
+              className={`w-full overflow-hidden ${
+                selectMode && onEnterTextMode
+                  ? "pointer-events-auto z-25 cursor-text rounded-xl p-2 transition hover:bg-white/40 hover:ring-1 hover:ring-dashed hover:ring-amber-800/50"
+                  : ""
+              }`}
+              style={{ fontFamily: fontStack }}
+            >
+              <p
+                className="whitespace-pre-line break-words text-[#3E3026]/92"
+                style={{
+                  fontSize: typo.leftNote,
+                  lineHeight: 1.6,
+                  textAlign: leftNoteAlign,
+                }}
+              >
+                {payload.leftNote}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Inside Right Printed Greeting + Inline Text Editor */}
       {activeSide === "right" && (
         <div
-          className={`absolute inset-0 flex flex-col items-center justify-between px-5 py-5 text-center sm:px-7 sm:py-6 ${
-            textMode ? "pointer-events-none z-25 opacity-100" : "pointer-events-none opacity-85"
+          className={`absolute inset-0 flex flex-col items-center justify-between text-center ${
+            textMode ? "pointer-events-none z-25 opacity-100" : "pointer-events-none opacity-88"
           }`}
+          style={{ padding: "6.5cqw 7.5cqw" }}
         >
           {showInsideAsset && insideAsset ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -660,11 +749,11 @@ export function PencilCanvas({
               src={insideAsset}
               alt=""
               onError={() => setFailedInsideAsset(insideAsset)}
-              className={`${textMode ? "max-h-[42px]" : "max-h-[64px]"} w-[72%] max-w-[220px] object-contain transition-all`}
+              className={`${textMode ? "max-h-[42px]" : "max-h-[14cqw]"} w-[76%] max-w-[240px] object-contain transition-all`}
             />
           ) : (
             <div
-              className={`${textMode ? "max-h-[42px] w-[56%]" : "w-[72%]"} max-w-[220px] transition-all [&>svg]:h-auto [&>svg]:w-full`}
+              className={`${textMode ? "max-h-[42px] w-[54%]" : "w-[76%]"} max-w-[240px] transition-all [&>svg]:h-auto [&>svg]:w-full`}
               dangerouslySetInnerHTML={{ __html: motifMarkup }}
             />
           )}
@@ -676,11 +765,11 @@ export function PencilCanvas({
                 onActivatePanel?.();
               }}
               data-inline-text-editor="true"
-              className="pointer-events-auto my-auto flex w-full max-w-[300px] flex-col gap-1.5"
-              style={{ fontFamily: getCardFontStack(payload.fontFamily) }}
+              className="pointer-events-auto my-auto flex w-full max-w-[84%] flex-col gap-1.5"
+              style={{ fontFamily: fontStack }}
             >
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2.5 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Recipient
                 </span>
                 <input
@@ -690,12 +779,13 @@ export function PencilCanvas({
                   value={payload.recipient}
                   onChange={(e) => onUpdatePayload({ recipient: e.target.value })}
                   placeholder="Recipient name"
-                  className="w-full bg-transparent text-center text-[11px] tracking-[0.12em] text-[#7C6552] placeholder:text-[#7C6552]/45 focus:outline-none"
+                  className="w-full bg-transparent text-center tracking-[0.16em] uppercase text-[#7C6552] placeholder:text-[#7C6552]/45 focus:outline-none"
+                  style={{ fontSize: typo.recipient }}
                 />
               </label>
 
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2.5 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Headline
                 </span>
                 <input
@@ -705,13 +795,13 @@ export function PencilCanvas({
                   value={payload.greetingHeadline}
                   onChange={(e) => onUpdatePayload({ greetingHeadline: e.target.value })}
                   placeholder="Card headline"
-                  className="w-full bg-transparent text-center text-base font-normal tracking-wide placeholder:opacity-45 focus:outline-none sm:text-lg"
-                  style={{ color: theme.palette.inkPrimary }}
+                  className="w-full bg-transparent text-center font-normal tracking-wide placeholder:opacity-45 focus:outline-none"
+                  style={{ color: theme.palette.inkPrimary, fontSize: typo.headline }}
                 />
               </label>
 
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2.5 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Message
                 </span>
                 <textarea
@@ -721,12 +811,13 @@ export function PencilCanvas({
                   value={payload.greetingBody}
                   onChange={(e) => onUpdatePayload({ greetingBody: e.target.value })}
                   placeholder="Write your message…"
-                  className="w-full resize-none bg-transparent text-center text-xs leading-snug text-[#4A3B31]/90 placeholder:text-[#4A3B31]/40 focus:outline-none sm:text-[13px]"
+                  className="w-full resize-none bg-transparent text-center leading-relaxed text-[#4A3B31]/90 placeholder:text-[#4A3B31]/40 focus:outline-none"
+                  style={{ fontSize: typo.body }}
                 />
               </label>
 
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2.5 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Signature
                 </span>
                 <textarea
@@ -736,7 +827,8 @@ export function PencilCanvas({
                   value={payload.signature}
                   onChange={(e) => onUpdatePayload({ signature: e.target.value })}
                   placeholder="Signature"
-                  className="w-full resize-none bg-transparent text-center text-xs italic text-[#6B5443] placeholder:text-[#6B5443]/40 focus:outline-none sm:text-[13px]"
+                  className="w-full resize-none bg-transparent text-center italic text-[#6B5443] placeholder:text-[#6B5443]/40 focus:outline-none"
+                  style={{ fontSize: typo.signature }}
                 />
               </label>
             </div>
@@ -752,29 +844,38 @@ export function PencilCanvas({
                   : undefined
               }
               title={selectMode ? "Click to edit card text" : undefined}
-              className={`my-auto flex max-w-[290px] flex-col items-center gap-2.5 ${
+              className={`my-auto flex w-full max-w-[82%] flex-col items-center ${
                 selectMode && onEnterTextMode
                   ? "pointer-events-auto z-25 cursor-text rounded-xl px-3 py-2 transition hover:bg-white/40 hover:ring-1 hover:ring-dashed hover:ring-amber-800/50"
                   : ""
               }`}
-              style={{ fontFamily: getCardFontStack(payload.fontFamily) }}
+              style={{ fontFamily: fontStack, gap: "2.2cqw" }}
             >
               {payload.recipient.trim() ? (
-                <p className="text-[11px] tracking-[0.16em] uppercase text-[#7C6552]">
+                <p
+                  className="tracking-[0.16em] uppercase text-[#7C6552]"
+                  style={{ fontSize: typo.recipient }}
+                >
                   Dear {payload.recipient.trim()},
                 </p>
               ) : null}
               <h2
-                className="text-lg font-normal tracking-wide sm:text-xl"
-                style={{ color: theme.palette.inkPrimary }}
+                className="font-normal tracking-wide"
+                style={{ color: theme.palette.inkPrimary, fontSize: typo.headline }}
               >
                 {payload.greetingHeadline || theme.defaultGreeting.headline}
               </h2>
-              <p className="text-xs leading-relaxed text-[#4A3B31]/90 whitespace-pre-line sm:text-sm">
+              <p
+                className="leading-relaxed text-[#4A3B31]/90 whitespace-pre-line"
+                style={{ fontSize: typo.body }}
+              >
                 {payload.greetingBody}
               </p>
               {payload.signature.trim() ? (
-                <p className="pt-1 text-xs italic text-[#6B5443] whitespace-pre-line sm:text-sm">
+                <p
+                  className="pt-0.5 italic text-[#6B5443] whitespace-pre-line"
+                  style={{ fontSize: typo.signature }}
+                >
                   {payload.signature}
                 </p>
               ) : null}
@@ -931,10 +1032,12 @@ export function PencilCanvas({
         )}
       </div>
 
-      {strokes.length === 0 && activeSide === "left" && (
+      {strokes.length === 0 && !payload.leftNote?.trim() && !textMode && activeSide === "left" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center">
           <span className="rounded-full bg-black/5 px-3 py-1 text-[10.5px] font-medium text-neutral-500">
-            {palmRejection ? "Apple Pencil ready — pressure & tilt active" : "Draw or sign here"}
+            {palmRejection
+              ? "Apple Pencil ready — pressure & tilt active"
+              : "Draw here or tap Text below to type a note"}
           </span>
         </div>
       )}

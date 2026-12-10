@@ -5,6 +5,8 @@ import type { LightBulbSpec } from "@/themes/types";
 import type {
   CardFontId,
   CardPayload,
+  CardTextSizeScale,
+  CustomHandwritingFontEmbed,
   GiftCardInsert,
   InkStroke,
   InkTool,
@@ -22,6 +24,7 @@ const VALID_CARD_FONTS = new Set<CardFontId>([
   "lora",
   "dm-sans",
   "handwritten",
+  "custom-handwriting",
 ]);
 
 const TOOL_TO_COMPACT: Record<InkTool, "f" | "c" | "p" | "k"> = {
@@ -91,7 +94,11 @@ interface CompactCardPayload {
   h: string;
   b: string;
   g: string;
+  ln?: string;
+  la?: "l" | "c";
+  ts?: "sm" | "lg";
   ff?: string;
+  cf?: [string, string];
   l: CompactStroke[];
   ri: CompactStroke[];
 }
@@ -300,8 +307,16 @@ export function encodeCardToHash(payload: CardPayload): string {
     h: payload.greetingHeadline,
     b: payload.greetingBody,
     g: payload.signature,
+    ...(payload.leftNote ? { ln: payload.leftNote } : {}),
+    ...(payload.leftNoteAlign === "center" ? { la: "c" as const } : {}),
+    ...(payload.textSizeScale && payload.textSizeScale !== "md"
+      ? { ts: payload.textSizeScale }
+      : {}),
     ...(payload.fontFamily && payload.fontFamily !== "sf-serif"
       ? { ff: payload.fontFamily }
+      : {}),
+    ...(payload.customFont?.ttfBase64 && payload.customFont.ttfBase64.length <= 45000
+      ? { cf: [payload.customFont.name || "My Handwriting", payload.customFont.ttfBase64] as [string, string] }
       : {}),
     l: packStrokes(payload.leftStrokes),
     ri: packStrokes(payload.rightStrokes),
@@ -405,6 +420,18 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
         ? (parsed.et as EnvelopeThemeId)
         : undefined;
 
+    const textSizeScale: CardTextSizeScale | undefined =
+      parsed.ts === "sm" || parsed.ts === "lg" ? parsed.ts : undefined;
+
+    const customFont: CustomHandwritingFontEmbed | undefined =
+      Array.isArray(parsed.cf) &&
+      parsed.cf.length >= 2 &&
+      typeof parsed.cf[0] === "string" &&
+      typeof parsed.cf[1] === "string" &&
+      /^[A-Za-z0-9+/=]+$/.test(parsed.cf[1])
+        ? { name: parsed.cf[0], ttfBase64: parsed.cf[1] }
+        : undefined;
+
     return {
       v: 1,
       themeId: typeof parsed.t === "string" && parsed.t ? parsed.t : "default",
@@ -417,7 +444,11 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
       ...(musicPlayback ? { musicPlayback } : {}),
       ...(giftCard ? { giftCard } : {}),
       ...(stickers && stickers.length > 0 ? { stickers } : {}),
+      ...(typeof parsed.ln === "string" && parsed.ln ? { leftNote: parsed.ln } : {}),
+      ...(parsed.la === "c" ? { leftNoteAlign: "center" as const } : {}),
+      ...(textSizeScale ? { textSizeScale } : {}),
       ...(fontFamily ? { fontFamily } : {}),
+      ...(customFont ? { customFont } : {}),
       recipient: typeof parsed.r === "string" ? parsed.r : "",
       greetingHeadline:
         typeof parsed.h === "string" ? parsed.h : "Season’s Greetings",

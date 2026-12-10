@@ -23,6 +23,7 @@ import {
   upsertSavedCard,
 } from "@/lib/workspaceStorage";
 import type { CardTheme } from "@/themes/types";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 
 interface NewCardWizardModalProps {
   open: boolean;
@@ -127,6 +128,14 @@ export function NewCardWizardModal({
 }: NewCardWizardModalProps) {
   const router = useRouter();
   const themes = useMemo(() => getAvailableThemes(), []);
+  const artistThemes = useMemo(
+    () => themes.filter((t) => !t.isPrivate && Boolean(t.artist)),
+    [themes],
+  );
+  const nonArtistThemes = useMemo(
+    () => themes.filter((t) => t.isPrivate || !t.artist),
+    [themes],
+  );
   const envelopeChoices = useMemo(
     () => ENVELOPE_THEMES.filter((e) => e.id !== "match" && e.spec),
     [],
@@ -142,13 +151,15 @@ export function NewCardWizardModal({
   const [uploadedCoverUrl, setUploadedCoverUrl] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  if (!open) return null;
-
   const handleClose = () => {
     setStep("choose");
     setUploadError(null);
     onClose();
   };
+
+  useEscapeKey(open, handleClose);
+
+  if (!open) return null;
 
   const handleSelectTheme = (themeId: string) => {
     handleClose();
@@ -329,26 +340,64 @@ export function NewCardWizardModal({
           )}
 
           {step === "theme" && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {themes.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  data-wizard-theme={t.id}
-                  onClick={() => handleSelectTheme(t.id)}
-                  className="group flex flex-col rounded-2xl border border-black/10 bg-white p-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-md dark:border-white/12 dark:bg-white/[0.05]"
-                >
-                  <div className="aspect-[5/7.18] w-full overflow-hidden rounded-xl border border-black/8 bg-neutral-100">
-                    <ThemeThumb theme={t} />
+            <div className="space-y-4">
+              {artistThemes.length > 0 && (
+                <div>
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
+                    Featured Artists
+                  </h3>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {artistThemes.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        data-wizard-theme={t.id}
+                        onClick={() => handleSelectTheme(t.id)}
+                        className="group flex flex-col rounded-2xl border border-amber-500/25 bg-white p-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-md dark:border-amber-400/20 dark:bg-white/[0.05]"
+                      >
+                        <div className="aspect-[5/7.18] w-full overflow-hidden rounded-xl border border-black/8 bg-neutral-100">
+                          <ThemeThumb theme={t} />
+                        </div>
+                        <span className="mt-2 line-clamp-1 text-[12px] font-semibold text-neutral-900 dark:text-neutral-100">
+                          {t.name}
+                        </span>
+                        <span className="line-clamp-1 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                          Art by {t.artist!.name}
+                        </span>
+                      </button>
+                    ))}
                   </div>
-                  <span className="mt-2 line-clamp-1 text-[12px] font-semibold text-neutral-900 dark:text-neutral-100">
-                    {t.name}
-                  </span>
-                  <span className="line-clamp-1 text-[10.5px] text-neutral-500 dark:text-neutral-400">
-                    {t.description}
-                  </span>
-                </button>
-              ))}
+                </div>
+              )}
+
+              <div>
+                {artistThemes.length > 0 && (
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
+                    Starter Themes &amp; Collections
+                  </h3>
+                )}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {nonArtistThemes.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      data-wizard-theme={t.id}
+                      onClick={() => handleSelectTheme(t.id)}
+                      className="group flex flex-col rounded-2xl border border-black/10 bg-white p-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-md dark:border-white/12 dark:bg-white/[0.05]"
+                    >
+                      <div className="aspect-[5/7.18] w-full overflow-hidden rounded-xl border border-black/8 bg-neutral-100">
+                        <ThemeThumb theme={t} />
+                      </div>
+                      <span className="mt-2 line-clamp-1 text-[12px] font-semibold text-neutral-900 dark:text-neutral-100">
+                        {t.name}
+                      </span>
+                      <span className="line-clamp-1 text-[10.5px] text-neutral-500 dark:text-neutral-400">
+                        {t.description}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -393,6 +442,11 @@ export function NewCardWizardModal({
                       <span className="text-[12px] font-semibold text-neutral-900 dark:text-neutral-100">
                         {env.label}
                       </span>
+                      {env.artist && (
+                        <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                          by {env.artist.name}
+                        </span>
+                      )}
                       {selected && (
                         <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#FA2D48] text-white">
                           <Check className="h-3 w-3" />

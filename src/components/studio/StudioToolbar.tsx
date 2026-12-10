@@ -23,10 +23,13 @@ import {
 import {
   CARD_FONT_OPTIONS,
   CARD_TEXT_PRESETS,
+  CUSTOM_HANDWRITING_FONT_FAMILY,
   type CardPayload,
+  type CardTextSizeScale,
   type GiftCardInsert,
 } from "@/lib/cardState";
 import type { SaveConsentState } from "@/lib/workspaceStorage";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import type { CardTheme } from "@/themes/types";
 import type { GuideStyle } from "./PencilCanvas";
 
@@ -86,6 +89,8 @@ export function StudioTopBar({
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const publicThemes = themes.filter((t) => !t.isPrivate);
   const privateThemes = themes.filter((t) => t.isPrivate);
+
+  useEscapeKey(toolsOpen, () => setToolsOpen(false));
 
   useEffect(() => {
     if (!toolsOpen) return;
@@ -354,6 +359,8 @@ export function StudioTopBar({
 interface StudioBottomTextDockProps {
   payload: CardPayload;
   activeTheme: CardTheme;
+  customFontName?: string;
+  onOpenFontMaker?: () => void;
   onUpdate: (patch: Partial<CardPayload>) => void;
   onDone: () => void;
 }
@@ -361,10 +368,15 @@ interface StudioBottomTextDockProps {
 export function StudioBottomTextDock({
   payload,
   activeTheme,
+  customFontName,
+  onOpenFontMaker,
   onUpdate,
   onDone,
 }: StudioBottomTextDockProps) {
   const activeFontId = payload.fontFamily ?? "sf-serif";
+  const activeSize: CardTextSizeScale = payload.textSizeScale ?? "md";
+  const activeLeftAlign = payload.leftNoteAlign ?? "left";
+  const effectiveCustomName = customFontName || payload.customFont?.name;
 
   return (
     <div
@@ -372,11 +384,29 @@ export function StudioBottomTextDock({
       className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-5"
     >
       <div className="pointer-events-auto flex max-w-[96vw] flex-col gap-2 rounded-3xl border border-white/25 bg-white/85 px-4 py-2.5 shadow-[0_16px_44px_rgba(0,0,0,0.34)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/85">
-        {/* Font Picker Strip */}
+        {/* Font Picker Strip + Custom Handwriting Font Maker */}
         <div className="flex flex-wrap items-center justify-center gap-1.5">
           <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
             Font
           </span>
+          {effectiveCustomName && (
+            <button
+              type="button"
+              data-font-choice="custom-handwriting"
+              aria-pressed={activeFontId === "custom-handwriting"}
+              onClick={() => onUpdate({ fontFamily: "custom-handwriting" })}
+              className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium transition ${
+                activeFontId === "custom-handwriting"
+                  ? "bg-[#FA2D48] text-white shadow-sm"
+                  : "border border-[#FA2D48]/35 bg-[#FA2D48]/10 text-[#b91c1c] hover:bg-[#FA2D48]/18 dark:text-rose-200"
+              }`}
+              style={{
+                fontFamily: `"${CUSTOM_HANDWRITING_FONT_FAMILY}", var(--font-caveat), cursive`,
+              }}
+            >
+              {effectiveCustomName}
+            </button>
+          )}
           {CARD_FONT_OPTIONS.map((f) => {
             const selected = activeFontId === f.id;
             return (
@@ -397,14 +427,78 @@ export function StudioBottomTextDock({
               </button>
             );
           })}
+          {onOpenFontMaker && (
+            <button
+              type="button"
+              data-open-font-maker="true"
+              onClick={onOpenFontMaker}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-500/22 dark:border-amber-400/35 dark:text-amber-200"
+            >
+              <PenTool className="h-3 w-3" />
+              <span>{effectiveCustomName ? "Edit My Font" : "Make My Font"}</span>
+            </button>
+          )}
         </div>
 
-        {/* Presets + Optional Variant + Done */}
+        {/* Size + Left Align + Presets + Optional Variant + Done */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 pt-2 dark:border-white/10">
-          <div className="flex flex-wrap items-center justify-center gap-1">
-            <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-              Preset
-            </span>
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {/* Consistent Size Scale */}
+            <div
+              role="group"
+              aria-label="Text size"
+              className="inline-flex items-center rounded-full bg-black/6 p-0.5 text-[10.5px] font-semibold dark:bg-white/10"
+            >
+              {(
+                [
+                  { id: "sm", label: "S" },
+                  { id: "md", label: "M" },
+                  { id: "lg", label: "L" },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  data-text-size={s.id}
+                  aria-pressed={activeSize === s.id}
+                  onClick={() => onUpdate({ textSizeScale: s.id })}
+                  className={`rounded-full px-2 py-0.5 transition ${
+                    activeSize === s.id
+                      ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-800 dark:text-white"
+                      : "text-neutral-600 dark:text-neutral-300"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Left Page Alignment */}
+            <div
+              role="group"
+              aria-label="Left note alignment"
+              className="inline-flex items-center rounded-full bg-black/6 p-0.5 text-[10.5px] font-semibold dark:bg-white/10"
+            >
+              {(["left", "center"] as const).map((al) => (
+                <button
+                  key={al}
+                  type="button"
+                  data-left-align={al}
+                  aria-pressed={activeLeftAlign === al}
+                  onClick={() => onUpdate({ leftNoteAlign: al })}
+                  className={`rounded-full px-2 py-0.5 capitalize transition ${
+                    activeLeftAlign === al
+                      ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-800 dark:text-white"
+                      : "text-neutral-600 dark:text-neutral-300"
+                  }`}
+                >
+                  {al}
+                </button>
+              ))}
+            </div>
+
+            <span className="h-3.5 w-px bg-black/10 dark:bg-white/15" />
+
             {CARD_TEXT_PRESETS.map((preset) => {
               const isMatch = payload.greetingHeadline === preset.headline;
               return (
@@ -478,10 +572,13 @@ export function CardDetailsModal({
   onSelectTheme,
   onUpdate,
 }: CardDetailsModalProps) {
+  useEscapeKey(open, onClose);
+
   if (!open) return null;
 
   const activeTheme = themes.find((t) => t.id === payload.themeId) ?? themes[0];
-  const publicThemes = themes.filter((t) => !t.isPrivate);
+  const artistThemes = themes.filter((t) => !t.isPrivate && Boolean(t.artist));
+  const publicThemes = themes.filter((t) => !t.isPrivate && !t.artist);
   const privateThemes = themes.filter((t) => t.isPrivate);
 
   const activeFontId = payload.fontFamily ?? "sf-serif";
@@ -589,6 +686,15 @@ export function CardDetailsModal({
                   </option>
                 ))}
               </optgroup>
+              {artistThemes.length > 0 && (
+                <optgroup label="Featured Artists">
+                  {artistThemes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} — {t.artist!.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               {privateThemes.length > 0 && (
                 <optgroup label="Private Collection">
                   {privateThemes.map((t) => (
@@ -602,6 +708,24 @@ export function CardDetailsModal({
             {activeTheme?.description && (
               <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
                 {activeTheme.description}
+              </p>
+            )}
+            {activeTheme?.artist && (
+              <p className="mt-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-300">
+                Artwork by{" "}
+                {/^https:\/\//i.test(activeTheme.artist.url ?? "") ? (
+                  <a
+                    href={activeTheme.artist.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-amber-500/60 underline-offset-2 hover:text-amber-700 dark:hover:text-amber-300"
+                  >
+                    {activeTheme.artist.name}
+                  </a>
+                ) : (
+                  <span>{activeTheme.artist.name}</span>
+                )}
+                {activeTheme.artist.handle ? ` (${activeTheme.artist.handle})` : ""}
               </p>
             )}
           </div>
@@ -725,6 +849,8 @@ export function QrPairingModal({
   isSynced = false,
   showLanOverride = true,
 }: QrPairingModalProps) {
+  useEscapeKey(open, onClose);
+
   if (!open) return null;
 
   return (
@@ -840,6 +966,8 @@ export function CoverArtworkModal({
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
   }, [open, onUploadCover]);
+
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 
@@ -981,6 +1109,8 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
   const [note, setNote] = useState(giftCard?.note ?? "");
   const [redeemUrl, setRedeemUrl] = useState(giftCard?.redeemUrl ?? "");
   const [accentHex, setAccentHex] = useState(giftCard?.accentHex ?? "#B91C1C");
+
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

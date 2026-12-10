@@ -32,9 +32,15 @@ const caveat = Caveat({
 
 // Project Snoops (Postd)
 export const metadata: Metadata = {
+  applicationName: "Postd",
   title: "Postd — Interactive Digital Greeting Cards",
   description:
     "Interactive 3D greeting cards with handwriting, stickers, soundtracks, and printable keepsakes.",
+  appleWebApp: {
+    capable: true,
+    title: "Postd",
+    statusBarStyle: "black-translucent",
+  },
 };
 
 export const viewport: Viewport = {
@@ -56,6 +62,12 @@ export default function RootLayout({
       className={`h-full antialiased ${playfair.variable} ${lora.variable} ${dmSans.variable} ${caveat.variable}`}
     >
       <body className="min-h-full bg-[#090D16] text-neutral-900 dark:text-neutral-100 selection:bg-amber-200/40">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[120] focus:rounded-full focus:border focus:border-amber-400/80 focus:bg-neutral-950 focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-xl"
+        >
+          Skip to main content
+        </a>
         {children}
       </body>
     </html>

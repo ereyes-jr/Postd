@@ -166,6 +166,16 @@ export function SpreadInkOverlay({
     if (!registerCancelTouch) return undefined;
     return registerCancelTouch(() => {
       if (activePointerTypeRef.current === "touch") {
+        const svg = svgRef.current;
+        for (const id of [activePointerId.current, erasingPointerId.current]) {
+          if (svg && id !== null) {
+            try {
+              if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+            } catch {
+              // Ignore already-released pointers
+            }
+          }
+        }
         activePointerId.current = null;
         erasingPointerId.current = null;
         activePointerTypeRef.current = null;

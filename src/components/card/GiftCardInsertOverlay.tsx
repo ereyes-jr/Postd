@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Copy, ExternalLink, Eye, EyeOff, Gift, RotateCw, X } from "lucide-react";
 import type { GiftCardInsert } from "@/lib/cardState";
 import { playGiftCardSlide } from "@/lib/sound";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 
 interface GiftCardInsertOverlayProps {
   giftCard?: GiftCardInsert | null;
@@ -99,6 +100,13 @@ export function GiftCardInsertOverlay({
       window.clearTimeout(soundId);
     };
   }, [visible, hasContent, dropPhase, soundEnabled]);
+
+  useEscapeKey(visible && hasContent && mode === "inspect", () => {
+    if (soundEnabled) playGiftCardSlide();
+    setFlipped(false);
+    setDropPhase("settled");
+    setMode("fallen");
+  });
 
   if (!visible || !hasContent || !giftCard) {
     return null;

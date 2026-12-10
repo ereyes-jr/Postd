@@ -61,11 +61,27 @@ function renderStrokesGroup(strokes: InkStroke[]): string {
 }
 
 function buildInsideLeftPanelSvg(payload: CardPayload, theme: CardTheme): string {
+  const noteLines = payload.leftNote?.trim()
+    ? wrapLines(payload.leftNote, 36)
+    : [];
+  const isCentered = payload.leftNoteAlign === "center";
+  const noteX = isCentered ? 210 : 40;
+  const anchor = isCentered ? "middle" : "start";
+  const noteSvg = noteLines
+    .map((line, i) => {
+      const ly = 72 + i * 24;
+      return `<text x="${noteX}" y="${ly}" text-anchor="${anchor}" font-family="Georgia, 'Times New Roman', serif" font-size="16" fill="#3E3026">${escapeXml(
+        line
+      )}</text>`;
+    })
+    .join("");
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD_VIEWBOX_WIDTH} ${CARD_VIEWBOX_HEIGHT}" width="${CARD_VIEWBOX_WIDTH}" height="${CARD_VIEWBOX_HEIGHT}">
   <rect x="0" y="0" width="${CARD_VIEWBOX_WIDTH}" height="${CARD_VIEWBOX_HEIGHT}" fill="${theme.palette.paperInnerBg}" />
   <rect x="16" y="16" width="${CARD_VIEWBOX_WIDTH - 32}" height="${
     CARD_VIEWBOX_HEIGHT - 32
   }" rx="12" fill="none" stroke="#B68B42" stroke-width="1" opacity="0.3" />
+  ${noteSvg}
   ${renderStrokesGroup(payload.leftStrokes)}
 </svg>`;
 }
