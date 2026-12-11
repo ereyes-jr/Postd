@@ -26,7 +26,9 @@ import {
 } from "@/lib/customOverrides";
 import {
   DEFAULT_MUSIC_TRACK_ID,
+  getMusicSnapshot,
   getMusicTrackById,
+  retryBlockedAudio,
   startMusicTrack,
   stopMusic,
   toggleMusicTrack,
@@ -204,22 +206,27 @@ export function CardViewer({
         hasAutoPlayedRef.current = true;
         if (soundEnabled) {
           playCardOpenChime();
-          if (hasMusic && !userPausedMusicRef.current && !musicState.isPlaying) {
-            startMusicTrack(
-              selectedTrackId,
-              storedCustomAudio,
-              payload.customYoutube,
-              payload.musicPlayback,
-            );
+          const snap = getMusicSnapshot();
+          if (hasMusic && !userPausedMusicRef.current) {
+            if (!snap.isPlaying) {
+              startMusicTrack(
+                selectedTrackId,
+                storedCustomAudio,
+                payload.customYoutube,
+                payload.musicPlayback,
+              );
+            } else if (snap.autoplayBlocked) {
+              retryBlockedAudio();
+            }
           }
         }
       }
     },
-    [soundEnabled, hasMusic, musicState.isPlaying, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]
+    [soundEnabled, hasMusic, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]
   );
 
   const handleStartUnseal = useCallback(() => {
-    if (soundEnabled && hasMusic && !userPausedMusicRef.current) {
+    if (soundEnabled && hasMusic && !userPausedMusicRef.current && !getMusicSnapshot().isPlaying) {
       startMusicTrack(
         selectedTrackId,
         storedCustomAudio,
@@ -241,6 +248,10 @@ export function CardViewer({
       );
       return;
     }
+    if (musicState.isPlaying && musicState.autoplayBlocked) {
+      userPausedMusicRef.current = false;
+      if (retryBlockedAudio()) return;
+    }
     const willPlay = !musicState.isPlaying;
     userPausedMusicRef.current = !willPlay;
     toggleMusicTrack(
@@ -249,7 +260,15 @@ export function CardViewer({
       payload.customYoutube,
       payload.musicPlayback,
     );
-  }, [soundEnabled, musicState.isPlaying, selectedTrackId, storedCustomAudio, payload.customYoutube, payload.musicPlayback]);
+  }, [
+    soundEnabled,
+    musicState.isPlaying,
+    musicState.autoplayBlocked,
+    selectedTrackId,
+    storedCustomAudio,
+    payload.customYoutube,
+    payload.musicPlayback,
+  ]);
 
   const handleToggleSound = useCallback(() => {
     const next = !soundEnabled;
@@ -507,7 +526,7 @@ export function CardViewer({
   return (
     <main
       id="main-content"
-      className="relative flex min-h-dvh w-full flex-col items-center justify-between overflow-hidden pb-28 pt-3"
+      className="relative flex h-dvh max-h-dvh w-full flex-col items-center justify-between overflow-hidden pb-24 pt-2 sm:pb-28 sm:pt-3"
       style={{ background: theme.palette.backdropGradient }}
     >
       {/* Seamless full-viewport overhead studio glow */}
@@ -584,11 +603,18 @@ export function CardViewer({
 
       {/* Apple HIG Now-Playing Music Pill */}
       {hasMusic && (
-        <div className="pointer-events-none fixed top-4 left-1/2 z-40 -translate-x-1/2 no-print">
+        <div
+          className={`pointer-events-none fixed left-1/2 z-40 -translate-x-1/2 no-print ${
+            !recipientMode
+              ? "top-14 sm:top-4"
+              : "top-[max(1rem,env(safe-area-inset-top))]"
+          }`}
+        >
           <MusicPill
             title={displayMusicTitle}
             isPlaying={musicState.isPlaying}
             soundEnabled={soundEnabled}
+            autoplayBlocked={musicState.autoplayBlocked}
             onToggle={handleToggleMusicPill}
           />
         </div>
@@ -681,7 +707,12 @@ export function CardViewer({
         composeHref={composeHref}
         inEnvelope={inEnvelope}
         envelopePhase={envelopePhase}
-        onOpenEnvelope={() => setEnvelopeOpenTrigger((c) => c + 1)}
+        onOpenEnvelope={() => {
+          if (envelopePhase === "sealed") {
+            handleStartUnseal();
+          }
+          setEnvelopeOpenTrigger((c) => c + 1);
+        }}
         onReturnToEnvelope={handleReturnToEnvelope}
         zoomScale={previewZoom.scale}
         onToggleZoom={handleTogglePreviewZoom}

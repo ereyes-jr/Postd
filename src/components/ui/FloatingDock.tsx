@@ -66,8 +66,11 @@ export function FloatingDock({
   const activePosture = angle < 35 ? "closed" : angle < 155 ? "book" : "flat";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3 sm:bottom-6 no-print">
-      <div className="pointer-events-auto relative w-full max-w-[460px] rounded-[28px] border border-white/25 bg-white/78 px-4 py-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.34)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/78">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.625rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-2.5 sm:bottom-5 sm:px-3 no-print">
+      <div
+        data-floating-dock="true"
+        className="pointer-events-auto relative w-full max-w-[460px] rounded-[24px] border border-white/25 bg-white/78 px-3 py-2 shadow-[0_18px_48px_rgba(0,0,0,0.34)] backdrop-blur-2xl sm:rounded-[28px] sm:px-4 sm:py-2.5 dark:border-white/15 dark:bg-neutral-900/78"
+      >
         {/* Inline Duo Simulator Posture Presets + Continuous Fold Slider */}
         {!inEnvelope && (
           <div className="mb-1.5 flex items-center gap-2">
@@ -118,7 +121,7 @@ export function FloatingDock({
 
         {/* Frosted Pill Action Bar */}
         <div
-          className={`flex items-center justify-between gap-1 ${
+          className={`flex items-center justify-between gap-0.5 sm:gap-1 ${
             !inEnvelope ? "border-t border-black/8 pt-2 dark:border-white/10" : ""
           }`}
         >
@@ -142,14 +145,17 @@ export function FloatingDock({
             <button
               type="button"
               onClick={() => onAngleChange(isMostlyOpen ? 0 : 180)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-neutral-800 active:scale-[0.98] dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-neutral-900 px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-sm transition hover:bg-neutral-800 active:scale-[0.98] sm:px-3.5 sm:py-2 sm:text-xs dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
             >
               {isMostlyOpen ? (
                 <BookMarked className="h-3.5 w-3.5" />
               ) : (
                 <BookOpen className="h-3.5 w-3.5" />
               )}
-              <span>{isMostlyOpen ? "Close Card" : "Open Card"}</span>
+              <span className="min-[440px]:hidden">{isMostlyOpen ? "Close" : "Open"}</span>
+              <span className="hidden min-[440px]:inline">
+                {isMostlyOpen ? "Close Card" : "Open Card"}
+              </span>
             </button>
           )}
 
@@ -159,9 +165,9 @@ export function FloatingDock({
               onClick={onReturnToEnvelope}
               title="Put card back in envelope"
               aria-label="Put card back in envelope"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] dark:text-neutral-200 dark:hover:bg-white/10"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] sm:h-9 sm:w-9 dark:text-neutral-200 dark:hover:bg-white/10"
             >
-              <Mail className="h-4 w-4" />
+              <Mail className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
           )}
 
@@ -173,7 +179,8 @@ export function FloatingDock({
                 onReplay();
               }}
               title="Replay handwriting animation"
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] dark:text-neutral-200 dark:hover:bg-white/10"
+              aria-label="Replay handwriting animation"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] sm:h-auto sm:w-auto sm:px-2.5 sm:py-2 dark:text-neutral-200 dark:hover:bg-white/10"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Replay</span>
@@ -196,7 +203,7 @@ export function FloatingDock({
                   ? "Reset preview zoom"
                   : "Zoom in on card inside pages"
               }
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-medium transition active:scale-[0.98] ${
+              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1 rounded-full text-xs font-medium transition active:scale-[0.98] sm:h-auto sm:w-auto sm:px-2.5 sm:py-2 ${
                 zoomScale > 1.05
                   ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
                   : "text-neutral-700 hover:bg-black/5 dark:text-neutral-200 dark:hover:bg-white/10"
@@ -218,9 +225,13 @@ export function FloatingDock({
             onClick={onToggleSound}
             title={soundEnabled ? "Mute card sounds" : "Enable card sounds"}
             aria-label={soundEnabled ? "Mute card sounds" : "Enable card sounds"}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] dark:text-neutral-200 dark:hover:bg-white/10"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-700 transition hover:bg-black/5 active:scale-[0.96] sm:h-9 sm:w-9 dark:text-neutral-200 dark:hover:bg-white/10"
           >
-            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            )}
           </button>
 
           <div className="relative">
@@ -228,11 +239,12 @@ export function FloatingDock({
               type="button"
               aria-expanded={exportMenuOpen}
               aria-haspopup="menu"
+              aria-label="Save or share card"
               onClick={() => setExportMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] dark:text-neutral-200 dark:hover:bg-white/10"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] min-[440px]:h-auto min-[440px]:w-auto min-[440px]:px-2.5 min-[440px]:py-2 dark:text-neutral-200 dark:hover:bg-white/10"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Save</span>
+              <span className="hidden min-[440px]:inline">Save</span>
             </button>
 
             {exportMenuOpen && (
@@ -304,10 +316,13 @@ export function FloatingDock({
           {!hideComposeLink && (
             <Link
               href={composeHref}
-              className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/18 px-3 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/28 active:scale-[0.98] dark:text-amber-300"
+              data-floating-compose-link="true"
+              aria-label="Compose"
+              title="Back to Compose"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/18 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/28 active:scale-[0.98] min-[360px]:h-auto min-[360px]:w-auto min-[360px]:px-2.5 min-[360px]:py-1.5 min-[360px]:text-[11.5px] sm:px-3 sm:py-2 sm:text-xs dark:text-amber-300"
             >
               <PenTool className="h-3.5 w-3.5" />
-              <span>Compose</span>
+              <span className="hidden min-[360px]:inline">Compose</span>
             </Link>
           )}
         </div>

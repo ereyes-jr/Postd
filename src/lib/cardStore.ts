@@ -164,6 +164,9 @@ async function ensureD1Schema(): Promise<void> {
       updated_at INTEGER NOT NULL
     )`,
   );
+  await d1Query(
+    `CREATE INDEX IF NOT EXISTS idx_drafts_updated_at ON drafts (updated_at)`,
+  );
   d1Initialized = true;
 }
 
@@ -423,11 +426,10 @@ export async function unlockStoredCard(
   return { status: "ok", payload };
 }
 
-export async function saveTempDraft(
+export async function createOrRefreshTempDraft(
   payload: CardPayload,
   existingId?: string,
 ): Promise<{ id: string; updatedAt: number; storage: "d1" | "local" }> {
-  const id = existingId && isValidCardId(existingId) ? existingId : generateCardId(12);
   const updatedAt = Date.now();
   const cutoff = updatedAt - DRAFT_TTL_MS;
   const safePayload = stripSensitiveDraftFields(payload);
@@ -436,12 +438,20 @@ export async function saveTempDraft(
   if (getD1Config()) {
     await ensureD1Schema();
     await d1Query(`DELETE FROM drafts WHERE updated_at < ?`, [cutoff]);
+
+    if (existingId && isValidCardId(existingId)) {
+      const updated = await d1Query<{ id: string }>(
+        `UPDATE drafts SET payload_json = ?, updated_at = ? WHERE id = ? AND updated_at >= ? RETURNING id`,
+        [payloadJson, updatedAt, existingId, cutoff],
+      );
+      if (updated[0]?.id) {
+        return { id: updated[0].id, updatedAt, storage: "d1" };
+      }
+    }
+
+    const id = generateCardId(16);
     await d1Query(
-      `INSERT INTO drafts (id, payload_json, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         payload_json = excluded.payload_json,
-         updated_at = excluded.updated_at`,
+      `INSERT INTO drafts (id, payload_json, updated_at) VALUES (?, ?, ?)`,
       [id, payloadJson, updatedAt],
     );
     return { id, updatedAt, storage: "d1" };
@@ -453,39 +463,134 @@ export async function saveTempDraft(
       delete drafts[draftKey];
     }
   }
+
+  const resolvedId =
+    existingId && isValidCardId(existingId) && drafts[existingId]
+      ? existingId
+      : generateCardId(16);
+
+  drafts[resolvedId] = {
+    id: resolvedId,
+    payload_json: payloadJson,
+    updated_at: updatedAt,
+  };
+  await writeLocalMap(LOCAL_DRAFTS_PATH, drafts);
+  return { id: resolvedId, updatedAt, storage: "local" };
+}
+
+export async function updateTempDraft(
+  id: string,
+  payload: CardPayload,
+): Promise<{ id: string; updatedAt: number; storage: "d1" | "local" } | null> {
+  if (!isValidCardId(id)) return null;
+
+  const updatedAt = Date.now();
+  const cutoff = updatedAt - DRAFT_TTL_MS;
+  const payloadJson = JSON.stringify(stripSensitiveDraftFields(payload));
+
+  if (getD1Config()) {
+    await ensureD1Schema();
+    const updated = await d1Query<{ id: string }>(
+      `UPDATE drafts SET payload_json = ?, updated_at = ? WHERE id = ? AND updated_at >= ? RETURNING id`,
+      [payloadJson, updatedAt, id, cutoff],
+    );
+    if (!updated[0]?.id) return null;
+    return { id: updated[0].id, updatedAt, storage: "d1" };
+  }
+
+  const drafts = await readLocalMap<StoredDraftRecord>(LOCAL_DRAFTS_PATH);
+  const existing = drafts[id];
+  if (!existing || (Number(existing.updated_at) || 0) < cutoff) {
+    return null;
+  }
+
   drafts[id] = { id, payload_json: payloadJson, updated_at: updatedAt };
   await writeLocalMap(LOCAL_DRAFTS_PATH, drafts);
   return { id, updatedAt, storage: "local" };
 }
 
-export async function getTempDraft(
-  id: string,
-): Promise<{ id: string; payload: CardPayload; updatedAt: number } | null> {
-  if (!isValidCardId(id)) return null;
+export const saveTempDraft = createOrRefreshTempDraft;
 
-  let row: StoredDraftRecord | null = null;
+export type TempDraftReadResult =
+  | { status: "not_found" }
+  | { status: "unchanged"; id: string; updatedAt: number }
+  | { status: "ok"; id: string; payload: CardPayload; updatedAt: number };
+
+export async function getTempDraftIfChanged(
+  id: string,
+  since?: number,
+): Promise<TempDraftReadResult> {
+  if (!isValidCardId(id)) return { status: "not_found" };
+
+  const hasSince = typeof since === "number" && Number.isFinite(since) && since > 0;
+
   if (getD1Config()) {
     await ensureD1Schema();
+    if (hasSince) {
+      const metaRows = await d1Query<{ id: string; updated_at: number }>(
+        `SELECT id, updated_at FROM drafts WHERE id = ? LIMIT 1`,
+        [id],
+      );
+      const meta = metaRows[0];
+      if (!meta) return { status: "not_found" };
+      const updatedAt = Number(meta.updated_at) || 0;
+      if (Date.now() - updatedAt > DRAFT_TTL_MS) {
+        return { status: "not_found" };
+      }
+      if (updatedAt <= since) {
+        return { status: "unchanged", id: meta.id, updatedAt };
+      }
+    }
+
     const rows = await d1Query<StoredDraftRecord>(
       `SELECT id, payload_json, updated_at FROM drafts WHERE id = ? LIMIT 1`,
       [id],
     );
-    row = rows[0] ?? null;
-  } else {
-    const drafts = await readLocalMap<StoredDraftRecord>(LOCAL_DRAFTS_PATH);
-    row = drafts[id] ?? null;
+    const row = rows[0] ?? null;
+    if (!row) return { status: "not_found" };
+    const updatedAt = Number(row.updated_at) || 0;
+    if (Date.now() - updatedAt > DRAFT_TTL_MS) {
+      return { status: "not_found" };
+    }
+    const payload = parsePayloadJson(row.payload_json);
+    if (!payload) return { status: "not_found" };
+    return {
+      status: "ok",
+      id: row.id,
+      payload: stripSensitiveDraftFields(payload),
+      updatedAt: updatedAt || Date.now(),
+    };
   }
 
-  if (!row) return null;
-  if (Date.now() - (Number(row.updated_at) || 0) > DRAFT_TTL_MS) {
-    return null;
+  const drafts = await readLocalMap<StoredDraftRecord>(LOCAL_DRAFTS_PATH);
+  const row = drafts[id] ?? null;
+  if (!row) return { status: "not_found" };
+  const updatedAt = Number(row.updated_at) || 0;
+  if (Date.now() - updatedAt > DRAFT_TTL_MS) {
+    return { status: "not_found" };
+  }
+  if (hasSince && updatedAt <= since) {
+    return { status: "unchanged", id: row.id, updatedAt };
   }
 
   const payload = parsePayloadJson(row.payload_json);
-  if (!payload) return null;
+  if (!payload) return { status: "not_found" };
   return {
+    status: "ok",
     id: row.id,
     payload: stripSensitiveDraftFields(payload),
-    updatedAt: Number(row.updated_at) || Date.now(),
+    updatedAt: updatedAt || Date.now(),
+  };
+}
+
+export async function getTempDraft(
+  id: string,
+): Promise<{ id: string; payload: CardPayload; updatedAt: number } | null> {
+  const result = await getTempDraftIfChanged(id);
+  if (result.status !== "ok") return null;
+  return {
+    id: result.id,
+    payload: result.payload,
+    updatedAt: result.updatedAt,
   };
 }

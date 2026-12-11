@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -15,7 +16,6 @@ import QRCode from "qrcode";
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Check,
   Gift,
   ImagePlus,
@@ -23,8 +23,6 @@ import {
   Minimize2,
   Minus,
   Music,
-  PanelLeft,
-  PanelRight,
   Plus,
   Sparkles,
   Sticker,
@@ -45,6 +43,7 @@ import {
   type StickerSurface,
 } from "@/lib/cardState";
 import { decodeCardFromHash, encodeCardToHash } from "@/lib/compression";
+import { useAdaptiveDraftPull } from "@/lib/draftSync";
 import { setGuidedTipsEnabled, useGuidedTipsEnabled } from "@/lib/guidedTips";
 import {
   saveThemeCustomAudio,
@@ -72,7 +71,12 @@ import {
   ensureCustomFontLoaded,
   useSavedHandwritingFont,
 } from "@/lib/handwritingFont";
-import { type GuideStyle, PencilCanvas } from "@/components/studio/PencilCanvas";
+import {
+  type FocusFieldRequest,
+  type GuideStyle,
+  PencilCanvas,
+  type TextFocusInfo,
+} from "@/components/studio/PencilCanvas";
 import { SpreadInkOverlay } from "@/components/studio/SpreadInkOverlay";
 import {
   StudioBottomStickerDock,
@@ -90,6 +94,7 @@ import {
 import { StudioSideInkRail } from "@/components/studio/StudioSideInkRail";
 import { CardFront } from "@/components/card/CardFront";
 import { ZoomableStage, type StageTransform } from "@/components/studio/ZoomableStage";
+import { useViewportProfile } from "@/lib/useViewportProfile";
 import { YouTubeAudioHost } from "@/components/ui/YouTubeAudioHost";
 import {
   deriveCardDisplayName,
@@ -220,6 +225,10 @@ function ComposeStudioInner() {
 
   // Modals & Stickers
   const [textMode, setTextMode] = useState(false);
+  const [focusFieldRequest, setFocusFieldRequest] = useState<FocusFieldRequest | null>(null);
+  const [focusedTextTarget, setFocusedTextTarget] = useState<TextFocusInfo | null>(null);
+  const typingAutoZoomedRef = useRef(false);
+  const [visualViewportHeight, setVisualViewportHeight] = useState(0);
   const [fontMakerOpen, setFontMakerOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const savedHandwritingFont = useSavedHandwritingFont();
@@ -230,20 +239,48 @@ function ComposeStudioInner() {
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
   const [popoverCloseTick, setPopoverCloseTick] = useState(0);
   const [qrOpen, setQrOpen] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
+  const [inkPopoverOpen, setInkPopoverOpen] = useState(false);
 
-  const goToStep = useCallback((nextView: StudioViewMode) => {
-    setViewMode(nextView);
-    setSelectedStickerId(null);
-    if (nextView === "envelope" || nextView === "extras") {
-      setStickerMode(false);
-      setTextMode(false);
-      setEraserMode(false);
-      setSelectMode(false);
-    } else if (nextView === "cover") {
-      setTextMode(false);
-      setEraserMode(false);
-    }
+  const [toast, setToast] = useState<string | null>(null);
+  const vp = useViewportProfile();
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2600);
   }, []);
+
+  const goToStep = useCallback(
+    (nextView: StudioViewMode) => {
+      setViewMode(nextView);
+      setSelectedStickerId(null);
+      if (nextView === "envelope" || nextView === "extras") {
+        setStickerMode(false);
+        setTextMode(false);
+        setFocusFieldRequest(null);
+        setFocusedTextTarget(null);
+        setEraserMode(false);
+        setSelectMode(false);
+      } else if (nextView === "cover") {
+        setTextMode(false);
+        setFocusFieldRequest(null);
+        setFocusedTextTarget(null);
+        setEraserMode(false);
+      }
+      if (guidedTipsEnabled && (vp.isCompactWidth || vp.isCompactHeight)) {
+        const compactTip: Record<StudioViewMode, string> = {
+          envelope: "Step 1 · Name & envelope color, then Next",
+          cover: "Step 2 · Pick theme, photo, or stickers",
+          spread: "Step 3 · Draw here, or tap Text below",
+          extras: "Step 4 · Add music or gift card, or Preview",
+        };
+        showToast(compactTip[nextView]);
+      }
+    },
+    [guidedTipsEnabled, vp.isCompactWidth, vp.isCompactHeight, showToast],
+  );
 
   // Pairing
   const [lanIp, setLanIp] = useState<string>(
@@ -251,7 +288,6 @@ function ComposeStudioInner() {
   );
   const lanIpManuallyEditedRef = useRef(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
-  const [toast, setToast] = useState<string | null>(null);
 
   const availableThemes = useMemo(() => getAvailableThemes(), []);
   const theme = useMemo(() => getThemeById(payload.themeId), [payload.themeId]);
@@ -367,13 +403,6 @@ function ComposeStudioInner() {
     () => Object.fromEntries(activeBulbs.map((b) => [b.id, true])),
     [activeBulbs]
   );
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 2600);
-  }, []);
 
   const handleToggleGuidedTips = useCallback(() => {
     const next = !guidedTipsEnabled;
@@ -515,15 +544,12 @@ function ComposeStudioInner() {
     return () => window.clearTimeout(timer);
   }, [draftPayload, activeCardId, activeCardName]);
 
-  // Push local edits to live D1 draft session whenever synced across PC <-> iPhone/iPad
-  // (never transmit giftCard / encryptedGiftCard across temporary pairing drafts)
-  useEffect(() => {
-    if (!activeDraftId || !draftPayload || !dirtyForSyncRef.current) return undefined;
-    const timer = window.setTimeout(() => {
-      const syncPayload: CardPayload = { ...draftPayload };
+  const pushDraftNow = useCallback(
+    (draftIdToPush: string, payloadToPush: CardPayload): Promise<number | null> => {
+      const syncPayload: CardPayload = { ...payloadToPush };
       delete syncPayload.giftCard;
       delete syncPayload.encryptedGiftCard;
-      fetch(`/api/drafts/${encodeURIComponent(activeDraftId)}`, {
+      return fetch(`/api/drafts/${encodeURIComponent(draftIdToPush)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payload: syncPayload }),
@@ -533,41 +559,68 @@ function ComposeStudioInner() {
           if (data?.updatedAt) {
             lastSyncedAtRef.current = data.updatedAt;
             dirtyForSyncRef.current = false;
+            return data.updatedAt;
           }
+          return null;
         })
-        .catch(() => {});
+        .catch(() => null);
+    },
+    [],
+  );
+
+  const handleRemoteDraftPayload = useCallback((remotePayload: CardPayload) => {
+    setDraftPayload((prev) => ({
+      ...remotePayload,
+      ...(prev?.giftCard ? { giftCard: prev.giftCard } : {}),
+    }));
+  }, []);
+
+  const handleRetryDraftPush = useCallback((): Promise<number | null> => {
+    if (!activeDraftId || !draftPayload) return Promise.resolve(null);
+    return pushDraftNow(activeDraftId, draftPayload);
+  }, [activeDraftId, draftPayload, pushDraftNow]);
+
+  const {
+    syncStatus,
+    notifyPushStart,
+    notifyPushSuccess,
+    notifyPushError,
+    syncNow,
+  } = useAdaptiveDraftPull({
+    draftId: activeDraftId,
+    isDirtyRef: dirtyForSyncRef,
+    lastSyncedAtRef,
+    onRemotePayload: handleRemoteDraftPayload,
+    onRetryPush: handleRetryDraftPush,
+  });
+
+  // Push local edits to live D1 draft session whenever synced across PC <-> iPhone/iPad
+  // (never transmit giftCard / encryptedGiftCard across temporary pairing drafts)
+  useEffect(() => {
+    if (!activeDraftId || !draftPayload || !dirtyForSyncRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      notifyPushStart();
+      void pushDraftNow(activeDraftId, draftPayload).then((updatedAt) => {
+        if (updatedAt) notifyPushSuccess(updatedAt);
+        else notifyPushError();
+      });
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [activeDraftId, draftPayload]);
-
-  // Pull incoming edits from paired device while tab is active
-  useEffect(() => {
-    if (!activeDraftId) return undefined;
-    const interval = window.setInterval(() => {
-      if (document.visibilityState !== "visible" || dirtyForSyncRef.current) return;
-      fetch(`/api/drafts/${encodeURIComponent(activeDraftId)}`)
-        .then((res) =>
-          res.ok
-            ? (res.json() as Promise<{ payload: CardPayload; updatedAt: number }>)
-            : null
-        )
-        .then((data) => {
-          if (!data?.payload || dirtyForSyncRef.current) return;
-          if (data.updatedAt > lastSyncedAtRef.current) {
-            lastSyncedAtRef.current = data.updatedAt;
-            setDraftPayload((prev) => ({
-              ...data.payload,
-              ...(prev?.giftCard ? { giftCard: prev.giftCard } : {}),
-            }));
-          }
-        })
-        .catch(() => {});
-    }, 1500);
-    return () => window.clearInterval(interval);
-  }, [activeDraftId]);
+  }, [
+    activeDraftId,
+    draftPayload,
+    pushDraftNow,
+    notifyPushStart,
+    notifyPushSuccess,
+    notifyPushError,
+  ]);
 
   const handleOpenQr = useCallback(() => {
     setQrOpen(true);
+    if (activeDraftId) {
+      syncNow();
+    }
+    notifyPushStart();
     const syncPayload: CardPayload = { ...payload };
     delete syncPayload.giftCard;
     delete syncPayload.encryptedGiftCard;
@@ -585,16 +638,37 @@ function ComposeStudioInner() {
           : null
       )
       .then((data) => {
-        if (!data?.id) return;
+        if (!data?.id) {
+          notifyPushError();
+          return;
+        }
         setActiveDraftId(data.id);
         lastSyncedAtRef.current = data.updatedAt;
         dirtyForSyncRef.current = false;
+        notifyPushSuccess(data.updatedAt);
         if (data.lanIp && !lanIpManuallyEditedRef.current) {
           setLanIp(data.lanIp);
         }
       })
-      .catch(() => {});
-  }, [payload, activeDraftId]);
+      .catch(() => {
+        notifyPushError();
+      });
+  }, [payload, activeDraftId, syncNow, notifyPushStart, notifyPushSuccess, notifyPushError]);
+
+  const handleStopSync = useCallback(() => {
+    dirtyForSyncRef.current = false;
+    lastSyncedAtRef.current = 0;
+    setActiveDraftId(null);
+    setQrOpen(false);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("draft")) {
+        url.searchParams.delete("draft");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
+    showToast("Live sync stopped");
+  }, [showToast]);
 
   const handleResetDraft = useCallback(() => {
     dirtyForSyncRef.current = false;
@@ -898,39 +972,267 @@ function ComposeStudioInner() {
     activeSide === "left" ? payload.leftStrokes : payload.rightStrokes;
 
   const envSpec = resolveEnvelopeSpec(theme, payload.envelopeThemeId);
+  const stageAreaRef = useRef<HTMLDivElement | null>(null);
+  const [stageBox, setStageBox] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  const anyModalOpen = coverOpen || musicOpen || giftOpen || fontMakerOpen || qrOpen;
+  const [dismissGuardActive, setDismissGuardActive] = useState(false);
+  const dismissGuardTimerRef = useRef<number | null>(null);
+
+  const triggerDismissGuard = useCallback((ms = 420) => {
+    setDismissGuardActive(true);
+    if (dismissGuardTimerRef.current !== null) {
+      window.clearTimeout(dismissGuardTimerRef.current);
+    }
+    dismissGuardTimerRef.current = window.setTimeout(() => {
+      dismissGuardTimerRef.current = null;
+      setDismissGuardActive(false);
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (dismissGuardTimerRef.current !== null) {
+        window.clearTimeout(dismissGuardTimerRef.current);
+      }
+    };
+  }, []);
+
+  const enterTextMode = useCallback(
+    (preferredSide?: CardPanelSide) => {
+      setSelectedStickerId(null);
+      setEraserMode(false);
+      setStickerMode(false);
+      const targetSide = preferredSide ?? activeSide;
+      setActiveSide(targetSide);
+      setTextMode(true);
+    },
+    [activeSide],
+  );
+
+  const closeTextMode = useCallback(() => {
+    const activeEl = document.activeElement as HTMLElement | null;
+    activeEl?.blur?.();
+    setTextMode(false);
+    setFocusFieldRequest(null);
+    setFocusedTextTarget(null);
+    typingAutoZoomedRef.current = false;
+    resetZoom();
+    triggerDismissGuard(420);
+  }, [resetZoom, triggerDismissGuard]);
+
+  const handleLeftNoteOverflow = useCallback(
+    (fitLeftText: string, overflowText: string) => {
+      updatePayload((prev) => {
+        const defaultBody = getThemeById(prev.themeId).defaultGreeting.body;
+        const currentBody = prev.greetingBody;
+        const nextBody =
+          !currentBody.trim() || currentBody === defaultBody
+            ? overflowText
+            : !overflowText
+              ? currentBody
+              : `${overflowText}${currentBody.startsWith("\n") ? "" : " "}${currentBody}`;
+        return {
+          ...prev,
+          leftNote: fitLeftText,
+          greetingBody: nextBody,
+        };
+      });
+      setActiveSide("right");
+      if (insideZoom === "left") {
+        setInsideZoom("right");
+      }
+      setFocusedTextTarget({ side: "right", field: "body", caretProgress: 0.48 });
+      setFocusFieldRequest({
+        side: "right",
+        field: "body",
+        cursorPos: overflowText.length,
+        seq: Date.now(),
+      });
+      showToast("Continued onto Inside Right →");
+    },
+    [insideZoom, showToast, updatePayload],
+  );
+
+  const handleBodyBackspaceAtStart = useCallback(() => {
+    if (!payload.leftNote?.trim()) return;
+    setActiveSide("left");
+    if (insideZoom === "right") {
+      setInsideZoom("left");
+    }
+    setFocusedTextTarget({ side: "left", field: "left-note", caretProgress: 0.85 });
+    setFocusFieldRequest({
+      side: "left",
+      field: "left-note",
+      cursorPos: (payload.leftNote ?? "").length,
+      seq: Date.now(),
+    });
+  }, [insideZoom, payload.leftNote]);
+
+  const closeStickerMode = useCallback(() => {
+    setSelectedStickerId(null);
+    setStickerMode(false);
+    triggerDismissGuard(350);
+  }, [triggerDismissGuard]);
+
+  const drawingBlocked =
+    textMode ||
+    stickerMode ||
+    selectMode ||
+    topMenuOpen ||
+    inkPopoverOpen ||
+    anyModalOpen ||
+    dismissGuardActive;
+
+  const handleStagePointerDownCapture = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          "input, textarea, select, button, a, [contenteditable='true'], [data-placed-sticker], [data-sticker-handle], [data-inline-left-editor], [data-inline-text-editor]",
+        )
+      ) {
+        return;
+      }
+      if (stickerMode) {
+        e.stopPropagation();
+        closeStickerMode();
+        return;
+      }
+      if (textMode) {
+        e.stopPropagation();
+        closeTextMode();
+        return;
+      }
+      if (inkPopoverOpen) {
+        e.stopPropagation();
+        setPopoverCloseTick((n) => n + 1);
+        triggerDismissGuard(320);
+        return;
+      }
+      if (topMenuOpen) {
+        e.stopPropagation();
+        setTopMenuOpen(false);
+        triggerDismissGuard(320);
+      }
+    },
+    [
+      stickerMode,
+      textMode,
+      inkPopoverOpen,
+      topMenuOpen,
+      closeStickerMode,
+      closeTextMode,
+      triggerDismissGuard,
+    ],
+  );
+
   const isFocusSpread = focusCanvas && viewMode === "spread";
-  const stageHeightCss = isFocusSpread
-    ? stickerMode
-      ? "calc(100dvh - 235px)"
-      : textMode
-        ? "calc(100dvh - 180px)"
-        : "calc(100dvh - 78px)"
-    : stickerMode
-      ? "calc(100dvh - 300px)"
-      : textMode
-        ? "calc(100dvh - 255px)"
-        : guidedTipsEnabled
-          ? "calc(100dvh - 172px)"
-          : "calc(100dvh - 134px)";
+
+  useEffect(() => {
+    const el = stageAreaRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+      setStageBox((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [viewMode, isFocusSpread, textMode, stickerMode, guidedTipsEnabled]);
+  const availW = Math.max(180, (stageBox.width || vp.width) - 16);
+  const availH = Math.max(140, (stageBox.height || Math.round(vp.height * 0.5)) - 12);
+  const spreadNumericWidth =
+    stageBox.width > 0
+      ? Math.max(180, Math.floor(Math.min(availW, availH * aspect * 2)))
+      : Math.min(320, vp.width - 24);
+  const spreadNumericHeight = spreadNumericWidth / (aspect * 2);
+  const spreadWidthCss =
+    stageBox.width > 0
+      ? `${spreadNumericWidth}px`
+      : `min(96vw, calc(52dvh * ${aspect * 2}))`;
+  const singlePageWidthCss =
+    stageBox.width > 0
+      ? `${Math.max(140, Math.floor(Math.min(availW, availH * aspect)))}px`
+      : `min(94vw, calc(52dvh * ${aspect}))`;
+  const coverHeightPx = Math.max(
+    140,
+    Math.floor(Math.min(520, availH, availW / Math.max(0.4, aspect))),
+  );
+
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!vv) return undefined;
+    const sync = () => setVisualViewportHeight(Math.round(vv.height));
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!textMode || !focusedTextTarget) {
+      if (typingAutoZoomedRef.current) {
+        typingAutoZoomedRef.current = false;
+        resetZoom();
+      }
+      return;
+    }
+    if (!vp.isCompactWidth) return;
+
+    const visibleH = visualViewportHeight > 0 ? visualViewportHeight : vp.height;
+    const stageRect = stageAreaRef.current?.getBoundingClientRect();
+    const stageCenterY = stageRect ? stageRect.top + stageRect.height / 2 : vp.height / 2;
+
+    if (insideZoom === "spread") {
+      const pageW = Math.max(120, spreadNumericWidth / 2);
+      const scale = Math.round(Math.min(2.35, Math.max(1.75, (vp.width * 0.92) / pageW)) * 100) / 100;
+      const tx = Math.round(
+        (focusedTextTarget.side === "left" ? 1 : -1) * (spreadNumericWidth / 4) * scale,
+      );
+      const localY = (focusedTextTarget.caretProgress - 0.5) * spreadNumericHeight * 0.78;
+      const targetY = Math.max(76, visibleH * 0.34);
+      const rawTy = targetY - stageCenterY - localY * scale;
+      const maxTy = spreadNumericHeight * 0.6 * scale;
+      const ty = Math.round(Math.max(-maxTy, Math.min(maxTy, rawTy)));
+      typingAutoZoomedRef.current = true;
+      setStageTransform({ scale, tx, ty });
+    } else {
+      const scale = 1.25;
+      const localY = (focusedTextTarget.caretProgress - 0.5) * availH * 0.72;
+      const targetY = Math.max(76, visibleH * 0.34);
+      const ty = Math.round(
+        Math.max(-availH * 0.55, Math.min(availH * 0.55, targetY - stageCenterY - localY * scale)),
+      );
+      typingAutoZoomedRef.current = true;
+      setStageTransform({ scale, tx: 0, ty });
+    }
+  }, [
+    textMode,
+    focusedTextTarget,
+    vp.isCompactWidth,
+    vp.width,
+    vp.height,
+    visualViewportHeight,
+    insideZoom,
+    spreadNumericWidth,
+    spreadNumericHeight,
+    availH,
+    resetZoom,
+  ]);
 
   return (
     <main
       id="main-content"
-      className={`studio-no-select relative flex min-h-dvh w-full flex-col items-center justify-between overflow-hidden ${
-        isFocusSpread
-          ? stickerMode
-            ? "pb-36 pt-1"
-            : textMode
-              ? "pb-24 pt-1"
-              : "pb-16 pt-1"
-          : stickerMode
-            ? "pb-40"
-            : viewMode === "spread"
-              ? textMode
-                ? "pb-28"
-                : "pb-16"
-              : "pb-16"
-      }`}
+      className="studio-no-select relative flex h-dvh max-h-dvh w-full flex-col items-center overflow-hidden"
       style={{ background: theme.palette.backdropGradient }}
     >
       <YouTubeAudioHost soundEnabled />
@@ -956,6 +1258,12 @@ function ComposeStudioInner() {
           viewerHref={viewerHref}
           viewMode={viewMode}
           onChangeViewMode={goToStep}
+          insideZoom={insideZoom}
+          onChangeInsideZoom={(mode) => {
+            setInsideZoom(mode);
+            if (mode !== "spread") setActiveSide(mode);
+            resetZoom();
+          }}
           themes={availableThemes}
           selectedThemeId={theme.id}
           onSelectTheme={handleSelectTheme}
@@ -964,6 +1272,9 @@ function ComposeStudioInner() {
           guideStyle={guideStyle}
           onCycleGuideStyle={handleCycleGuideStyle}
           isSynced={Boolean(activeDraftId)}
+          syncStatus={syncStatus}
+          onSyncNow={syncNow}
+          onStopSync={handleStopSync}
           guidedTipsEnabled={guidedTipsEnabled}
           onToggleGuidedTips={handleToggleGuidedTips}
           saveConsent={workspace.consent}
@@ -981,6 +1292,7 @@ function ComposeStudioInner() {
           onExportBackup={handleExportCurrentCardBackup}
           onOpenCover={() => setCoverOpen(true)}
           onOpenQr={handleOpenQr}
+          onMenuOpenChange={setTopMenuOpen}
         />
       )}
 
@@ -988,7 +1300,7 @@ function ComposeStudioInner() {
       {!isFocusSpread && viewMode === "cover" && (
         <div
           data-cover-subbar="true"
-          className="z-20 mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/80 px-2.5 py-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80"
+          className="z-20 mt-1.5 flex max-w-[calc(100vw-20px)] shrink-0 flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/80 px-2.5 py-1 shadow-sm backdrop-blur-xl sm:rounded-full dark:border-white/15 dark:bg-neutral-900/80"
         >
           <select
             aria-label="Card theme for cover"
@@ -1069,94 +1381,147 @@ function ComposeStudioInner() {
         </div>
       )}
 
-      {/* Non-blocking Guided Step Tip Pill (re-enable anytime in ••• or Home Tips) */}
-      {guidedTipsEnabled && !isFocusSpread && !textMode && !stickerMode && (
-        <div
-          data-step-tip={viewMode}
-          role="status"
-          aria-live="polite"
-          className="z-20 mx-3 mt-1.5 flex max-w-full items-center gap-2 rounded-full border border-white/25 bg-white/84 px-3.5 py-1 text-[11px] font-medium text-neutral-800 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/84 dark:text-neutral-200"
-        >
-          <span>
-            {viewMode === "envelope" && (
-              <>
-                <strong>Step 1</strong> · Type who this card is for and pick an envelope color, then tap{" "}
-                <strong>Next: Front Cover</strong>.
-              </>
-            )}
-            {viewMode === "cover" && (
-              <>
-                <strong>Step 2</strong> · Switch themes, upload a cover photo, or add stickers—then tap{" "}
-                <strong>Next: Write Inside</strong>.
-              </>
-            )}
-            {viewMode === "spread" && (
-              <>
-                <strong>Step 3</strong> · Draw with Pencil/mouse, or tap <strong>Text</strong> below to type &amp; make your own font · Pair iPhone / iPad in{" "}
-                <strong>•••</strong>.
-              </>
-            )}
-            {viewMode === "extras" && (
-              <>
-                <strong>Step 4</strong> · Pick a soundtrack or slip in a gift card—or skip both and tap{" "}
-                <strong>Preview &amp; Send</strong>.
-              </>
-            )}
-          </span>
-          <button
-            type="button"
-            data-hide-step-tip="true"
-            onClick={() => {
-              setGuidedTipsEnabled(false);
-              showToast("Guided tips hidden — turn back on anytime in ••• or Home Tips");
-            }}
-            aria-label="Hide guided tips"
-            title="Hide guided tips (turn back on anytime in •••)"
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-neutral-600 transition hover:bg-black/8 dark:text-neutral-300 dark:hover:bg-white/12"
+      {/* Non-blocking Guided Step Tip Pill (shown on roomy screens; compact screens get concise step toasts) */}
+      {guidedTipsEnabled &&
+        !isFocusSpread &&
+        !textMode &&
+        !stickerMode &&
+        !vp.isCompactWidth &&
+        !vp.isCompactHeight && (
+          <div
+            data-step-tip={viewMode}
+            role="status"
+            aria-live="polite"
+            className="z-20 mx-2.5 mt-1 flex max-w-[calc(100vw-20px)] shrink-0 items-center gap-2 rounded-full border border-white/25 bg-white/84 px-3.5 py-1 text-[11px] leading-snug font-medium text-neutral-800 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/84 dark:text-neutral-200"
           >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
+            <span>
+              {viewMode === "envelope" && (
+                <>
+                  <strong>Step 1</strong> · Type who this card is for and pick an envelope color, then tap{" "}
+                  <strong>Next: Front Cover</strong>.
+                </>
+              )}
+              {viewMode === "cover" && (
+                <>
+                  <strong>Step 2</strong> · Switch themes, upload a cover photo, or add stickers—then tap{" "}
+                  <strong>Next: Write Inside</strong>.
+                </>
+              )}
+              {viewMode === "spread" && (
+                <>
+                  <strong>Step 3</strong> · Draw with Pencil/mouse, or tap <strong>Text</strong> below to type &amp; make your own font · Pair iPhone / iPad in{" "}
+                  <strong>•••</strong>.
+                </>
+              )}
+              {viewMode === "extras" && (
+                <>
+                  <strong>Step 4</strong> · Pick a soundtrack or slip in a gift card—or skip both and tap{" "}
+                  <strong>Preview &amp; Send</strong>.
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              data-hide-step-tip="true"
+              onClick={() => {
+                setGuidedTipsEnabled(false);
+                showToast("Guided tips hidden — turn back on anytime in ••• or Home Tips");
+              }}
+              aria-label="Hide guided tips"
+              title="Hide guided tips (turn back on anytime in •••)"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-neutral-600 transition hover:bg-black/8 dark:text-neutral-300 dark:hover:bg-white/12"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
+      {/* Drawing Tools Rail (above stage on mobile < md, fixed left floating rail on >= md) */}
+      {viewMode === "spread" && !textMode && !stickerMode && (
+        <StudioSideInkRail
+          inkColor={inkColor}
+          onChangeColor={setInkColor}
+          brushSize={brushSize}
+          onChangeBrushSize={setBrushSize}
+          inkTool={inkTool}
+          onChangeInkTool={(tool) => {
+            setSelectMode(false);
+            setInkTool(tool);
+          }}
+          selectMode={selectMode}
+          onToggleSelectMode={() => {
+            setSelectMode((s) => !s);
+            setEraserMode(false);
+          }}
+          eraserMode={eraserMode}
+          onToggleEraser={() => {
+            setSelectMode(false);
+            setEraserMode((e) => !e);
+          }}
+          eraserKind={eraserKind}
+          onChangeEraserKind={setEraserKind}
+          canUndo={undoStacks[activeSide].length > 0}
+          canRedo={redoStacks[activeSide].length > 0}
+          hasStrokes={activeStrokes.length > 0}
+          isZoomed={stageTransform.scale > 1.05}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onClear={handleClear}
+          onResetZoom={resetZoom}
+          popoverCloseTick={popoverCloseTick}
+          onOpenPanelChange={setInkPopoverOpen}
+        />
       )}
 
-      {/* Main Studio Stage */}
-      <div className="flex flex-1 w-full flex-col items-center justify-center px-2 py-1 sm:px-3">
+      {/* Main Studio Stage — flex-1 min-h-0 measured via ResizeObserver */}
+      <div
+        ref={stageAreaRef}
+        onPointerDownCapture={handleStagePointerDownCapture}
+        className={`relative flex min-h-0 w-full flex-1 flex-col items-center px-2 py-1 ${
+          viewMode === "spread" && !textMode && !stickerMode
+            ? "md:pl-[68px] md:pr-4"
+            : "sm:px-3"
+        } ${
+          viewMode === "envelope" || viewMode === "extras"
+            ? "justify-start overflow-y-auto overscroll-contain py-2 sm:justify-center"
+            : "justify-center overflow-hidden"
+        }`}
+      >
         {viewMode === "spread" && (
-          <>
-            <ZoomableStage
-              transform={stageTransform}
-              onChange={setStageTransform}
-              allowSingleFingerPan={palmRejection}
-              onGestureActiveChange={setGestureActive}
-              onGestureStart={handleStageGestureStart}
-              onTwoFingerTap={() => {
-                if (undoStacks[activeSide].length > 0) {
-                  handleUndo();
-                  showToast("Undo");
-                }
-              }}
-              onThreeFingerTap={() => {
-                if (redoStacks[activeSide].length > 0) {
-                  handleRedo();
-                  showToast("Redo");
-                }
-              }}
-              onResetZoom={() => {
-                resetZoom();
-                showToast("Fit to screen (100%)");
-              }}
-              className="w-full"
-              style={{ height: stageHeightCss, minHeight: "300px" }}
-            >
-              {insideZoom === "spread" ? (
-                <div
-                  data-compose-spread="true"
-                  className="relative flex items-stretch justify-center rounded-[18px] shadow-[0_26px_65px_rgba(0,0,0,0.42)] ring-1 ring-black/15"
-                  style={{
-                    width: `min(96vw, calc(${stageHeightCss} * ${aspect * 2}))`,
-                    aspectRatio: `${aspect * 2}`,
-                  }}
-                >
+          <ZoomableStage
+            transform={stageTransform}
+            onChange={setStageTransform}
+            allowSingleFingerPan={palmRejection}
+            smoothTransition={!gestureActive}
+            onGestureActiveChange={setGestureActive}
+            onGestureStart={handleStageGestureStart}
+            onTwoFingerTap={() => {
+              if (undoStacks[activeSide].length > 0) {
+                handleUndo();
+                showToast("Undo");
+              }
+            }}
+            onThreeFingerTap={() => {
+              if (redoStacks[activeSide].length > 0) {
+                handleRedo();
+                showToast("Redo");
+              }
+            }}
+            onResetZoom={() => {
+              resetZoom();
+              showToast("Fit to screen (100%)");
+            }}
+            className="min-h-0 w-full flex-1"
+          >
+            {insideZoom === "spread" ? (
+              <div
+                data-compose-spread="true"
+                className="relative flex items-stretch justify-center rounded-[18px] shadow-[0_26px_65px_rgba(0,0,0,0.42)] ring-1 ring-black/15"
+                style={{
+                  width: spreadWidthCss,
+                  aspectRatio: `${aspect * 2}`,
+                }}
+              >
                   <div className="h-full w-1/2">
                     <PencilCanvas
                       theme={theme}
@@ -1167,6 +1532,10 @@ function ComposeStudioInner() {
                       inkTool={inkTool}
                       selectMode={selectMode}
                       textMode={textMode}
+                      isTouch={vp.isTouch}
+                      focusFieldRequest={focusFieldRequest}
+                      onTextFocusChange={setFocusedTextTarget}
+                      drawingDisabled={drawingBlocked}
                       eraserMode={eraserMode}
                       eraserKind={eraserKind}
                       palmRejection={palmRejection}
@@ -1178,11 +1547,8 @@ function ComposeStudioInner() {
                         setPopoverCloseTick((n) => n + 1);
                       }}
                       onUpdatePayload={(patch) => updatePayload((prev) => ({ ...prev, ...patch }))}
-                      onEnterTextMode={() => {
-                        setTextMode(true);
-                        setEraserMode(false);
-                        setSelectedStickerId(null);
-                      }}
+                      onLeftNoteOverflow={handleLeftNoteOverflow}
+                      onEnterTextMode={() => enterTextMode("left")}
                       spreadJoined
                       fillContainer
                       gestureActive={gestureActive}
@@ -1214,6 +1580,10 @@ function ComposeStudioInner() {
                       inkTool={inkTool}
                       selectMode={selectMode}
                       textMode={textMode}
+                      isTouch={vp.isTouch}
+                      focusFieldRequest={focusFieldRequest}
+                      onTextFocusChange={setFocusedTextTarget}
+                      drawingDisabled={drawingBlocked}
                       eraserMode={eraserMode}
                       eraserKind={eraserKind}
                       palmRejection={palmRejection}
@@ -1225,11 +1595,8 @@ function ComposeStudioInner() {
                         setPopoverCloseTick((n) => n + 1);
                       }}
                       onUpdatePayload={(patch) => updatePayload((prev) => ({ ...prev, ...patch }))}
-                      onEnterTextMode={() => {
-                        setTextMode(true);
-                        setEraserMode(false);
-                        setSelectedStickerId(null);
-                      }}
+                      onBodyBackspaceAtStart={handleBodyBackspaceAtStart}
+                      onEnterTextMode={() => enterTextMode("right")}
                       spreadJoined
                       fillContainer
                       gestureActive={gestureActive}
@@ -1260,7 +1627,7 @@ function ComposeStudioInner() {
                     eraserMode={eraserMode}
                     eraserKind={eraserKind}
                     palmRejection={palmRejection}
-                    disabled={textMode || stickerMode || selectMode}
+                    disabled={drawingBlocked}
                     gestureActive={gestureActive}
                     registerCancelTouch={registerCancelTouch}
                     onPenDetected={() => setPalmRejection(true)}
@@ -1278,7 +1645,7 @@ function ComposeStudioInner() {
                   data-compose-single-page={insideZoom}
                   className="relative flex items-center justify-center"
                   style={{
-                    width: `min(94vw, calc(${stageHeightCss} * ${aspect}))`,
+                    width: singlePageWidthCss,
                     aspectRatio: `${aspect}`,
                   }}
                 >
@@ -1291,6 +1658,10 @@ function ComposeStudioInner() {
                     inkTool={inkTool}
                     selectMode={selectMode}
                     textMode={textMode}
+                    isTouch={vp.isTouch}
+                    focusFieldRequest={focusFieldRequest}
+                    onTextFocusChange={setFocusedTextTarget}
+                    drawingDisabled={drawingBlocked}
                     eraserMode={eraserMode}
                     eraserKind={eraserKind}
                     palmRejection={palmRejection}
@@ -1301,11 +1672,9 @@ function ComposeStudioInner() {
                       setPopoverCloseTick((n) => n + 1);
                     }}
                     onUpdatePayload={(patch) => updatePayload((prev) => ({ ...prev, ...patch }))}
-                    onEnterTextMode={() => {
-                      setTextMode(true);
-                      setEraserMode(false);
-                      setSelectedStickerId(null);
-                    }}
+                    onLeftNoteOverflow={handleLeftNoteOverflow}
+                    onBodyBackspaceAtStart={handleBodyBackspaceAtStart}
+                    onEnterTextMode={() => enterTextMode(insideZoom)}
                     fillContainer
                     gestureActive={gestureActive}
                     isStickerDropTarget={dragHoverSurface === insideZoom}
@@ -1328,11 +1697,10 @@ function ComposeStudioInner() {
                 </div>
               )}
             </ZoomableStage>
-          </>
         )}
 
         {viewMode === "cover" && (
-          <div className="flex flex-col items-center gap-2.5">
+          <div className="flex flex-col items-center gap-2">
             {!guidedTipsEnabled && (
               <p className="text-[11px] font-medium tracking-wide text-white/75">
                 Step 2 of 4 · Customize the front cover or add stickers
@@ -1341,12 +1709,8 @@ function ComposeStudioInner() {
             <div
               onPointerDown={() => setSelectedStickerId(null)}
               data-sticker-drop-surface="front"
-              className={`relative min-h-[300px] ${
-                stickerMode
-                  ? "h-[calc(100dvh-345px)] max-h-[460px]"
-                  : "h-[calc(100dvh-250px)] max-h-[520px]"
-              }`}
-              style={{ aspectRatio: `${aspect}` }}
+              className="relative"
+              style={{ height: `${coverHeightPx}px`, aspectRatio: `${aspect}` }}
             >
               <CardFront
                 theme={theme}
@@ -1382,14 +1746,14 @@ function ComposeStudioInner() {
         )}
 
         {viewMode === "envelope" && (
-          <div className="flex flex-col items-center gap-3">
+          <div className="flex flex-col items-center gap-2.5 sm:gap-3">
             {!guidedTipsEnabled && (
               <p className="text-[11px] font-medium tracking-wide text-white/75">
                 Step 1 of 4 · Address your envelope &amp; pick its color
               </p>
             )}
             <div
-              className="relative flex w-[min(92vw,460px)] items-center justify-center overflow-hidden rounded-[20px] shadow-[0_24px_60px_rgba(0,0,0,0.42)] ring-1 ring-inset ring-white/25"
+              className="relative flex w-[min(88vw,420px)] max-h-[32dvh] items-center justify-center overflow-hidden rounded-[20px] shadow-[0_24px_60px_rgba(0,0,0,0.42)] ring-1 ring-inset ring-white/25 sm:max-h-none sm:w-[min(92vw,460px)]"
               style={{
                 aspectRatio: `${1 / Math.max(0.55, aspect)}`,
                 backgroundColor: envSpec.colorHex,
@@ -1443,7 +1807,7 @@ function ComposeStudioInner() {
                   updatePayload((prev) => ({ ...prev, recipient: e.target.value }))
                 }
                 placeholder="Recipient name (optional)"
-                className="w-48 bg-transparent text-xs font-semibold text-neutral-900 focus:outline-none dark:text-white"
+                className="w-48 bg-transparent text-[16px] font-semibold text-neutral-900 focus:outline-none sm:text-xs dark:text-white"
               />
             </div>
 
@@ -1691,41 +2055,6 @@ function ComposeStudioInner() {
         )}
       </div>
 
-      {viewMode === "spread" && !textMode && !stickerMode && (
-        <StudioSideInkRail
-          inkColor={inkColor}
-          onChangeColor={setInkColor}
-          brushSize={brushSize}
-          onChangeBrushSize={setBrushSize}
-          inkTool={inkTool}
-          onChangeInkTool={(tool) => {
-            setSelectMode(false);
-            setInkTool(tool);
-          }}
-          selectMode={selectMode}
-          onToggleSelectMode={() => {
-            setSelectMode((s) => !s);
-            setEraserMode(false);
-          }}
-          eraserMode={eraserMode}
-          onToggleEraser={() => {
-            setSelectMode(false);
-            setEraserMode((e) => !e);
-          }}
-          eraserKind={eraserKind}
-          onChangeEraserKind={setEraserKind}
-          canUndo={undoStacks[activeSide].length > 0}
-          canRedo={redoStacks[activeSide].length > 0}
-          hasStrokes={activeStrokes.length > 0}
-          isZoomed={stageTransform.scale > 1.05}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onClear={handleClear}
-          onResetZoom={resetZoom}
-          popoverCloseTick={popoverCloseTick}
-        />
-      )}
-
       {stickerMode ? (
         <StudioBottomStickerDock
           targetSurface={targetStickerSurface}
@@ -1733,7 +2062,7 @@ function ComposeStudioInner() {
           onSelectSide={(side) => setActiveSide(side)}
           onAddSticker={handleAddSticker}
           onDragHoverSurface={setDragHoverSurface}
-          onDone={() => setStickerMode(false)}
+          onDone={closeStickerMode}
         />
       ) : viewMode === "spread" && textMode ? (
         <StudioBottomTextDock
@@ -1742,13 +2071,13 @@ function ComposeStudioInner() {
           customFontName={savedHandwritingFont?.name}
           onOpenFontMaker={() => setFontMakerOpen(true)}
           onUpdate={(patch) => updatePayload((prev) => ({ ...prev, ...patch }))}
-          onDone={() => setTextMode(false)}
+          onDone={closeTextMode}
         />
       ) : (
-        <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3">
+        <div className="relative z-30 flex w-full shrink-0 justify-center px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3 sm:pb-3">
           <div
             data-studio-bottom-bar="true"
-            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/84 p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.28)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/84"
+            className="pointer-events-auto flex max-w-full flex-nowrap items-center justify-center gap-1 rounded-full border border-white/25 bg-white/86 px-1.5 py-1 shadow-[0_14px_40px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:flex-wrap sm:gap-1.5 sm:p-1.5 dark:border-white/15 dark:bg-neutral-900/86"
           >
             {viewMode === "envelope" && (
               <>
@@ -1795,60 +2124,7 @@ function ComposeStudioInner() {
 
             {viewMode === "spread" && (
               <>
-                <div className="inline-flex rounded-full bg-black/6 p-0.5 text-[11px] font-medium dark:bg-white/10">
-                  <button
-                    type="button"
-                    data-inside-zoom="spread"
-                    onClick={() => {
-                      setInsideZoom("spread");
-                      resetZoom();
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
-                      insideZoom === "spread"
-                        ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
-                        : "text-neutral-600 dark:text-neutral-300"
-                    }`}
-                  >
-                    <BookOpen className="h-3 w-3" />
-                    <span>Full Spread</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-inside-zoom="left"
-                    onClick={() => {
-                      setInsideZoom("left");
-                      setActiveSide("left");
-                      resetZoom();
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
-                      insideZoom === "left"
-                        ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
-                        : "text-neutral-600 dark:text-neutral-300"
-                    }`}
-                  >
-                    <PanelLeft className="h-3 w-3" />
-                    <span>Left</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-inside-zoom="right"
-                    onClick={() => {
-                      setInsideZoom("right");
-                      setActiveSide("right");
-                      resetZoom();
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
-                      insideZoom === "right"
-                        ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
-                        : "text-neutral-600 dark:text-neutral-300"
-                    }`}
-                  >
-                    <PanelRight className="h-3 w-3" />
-                    <span>Right</span>
-                  </button>
-                </div>
-
-                <div className="inline-flex items-center gap-0.5 rounded-full bg-black/6 p-0.5 text-[11px] font-medium dark:bg-white/10">
+                <div className="hidden items-center gap-0.5 rounded-full bg-black/6 p-0.5 text-[11px] font-medium sm:inline-flex dark:bg-white/10">
                   <button
                     type="button"
                     onClick={() => stepZoom(-0.5)}
@@ -1886,7 +2162,7 @@ function ComposeStudioInner() {
                   aria-pressed={focusCanvas}
                   onClick={() => setFocusCanvas((f) => !f)}
                   title={focusCanvas ? "Show top bar" : "Maximize canvas"}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  className={`hidden items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition sm:inline-flex ${
                     focusCanvas
                       ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
                       : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
@@ -1897,12 +2173,12 @@ function ComposeStudioInner() {
                   ) : (
                     <Maximize2 className="h-3 w-3" />
                   )}
-                  <span className="hidden sm:inline">
+                  <span>
                     {focusCanvas ? "Exit Full" : "Full View"}
                   </span>
                 </button>
 
-                <span className="h-4 w-px bg-black/12 dark:bg-white/15" />
+                <span className="hidden h-4 w-px bg-black/12 sm:inline-block dark:bg-white/15" />
 
                 <button
                   type="button"
@@ -1912,7 +2188,7 @@ function ComposeStudioInner() {
                     setTextMode(false);
                     setStickerMode(true);
                   }}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 sm:text-[11.5px] ${
                     (payload.stickers ?? []).length > 0
                       ? "bg-amber-500/15 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200"
                       : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
@@ -1930,13 +2206,8 @@ function ComposeStudioInner() {
                 <button
                   type="button"
                   data-open-card-text="true"
-                  onClick={() => {
-                    setSelectedStickerId(null);
-                    setEraserMode(false);
-                    setStickerMode(false);
-                    setTextMode(true);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                  onClick={() => enterTextMode()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-neutral-700 transition hover:bg-black/6 sm:px-2.5 sm:text-[11.5px] dark:text-neutral-200 dark:hover:bg-white/10"
                 >
                   <Type className="h-3.5 w-3.5" />
                   <span>Text</span>
@@ -1946,9 +2217,10 @@ function ComposeStudioInner() {
                   type="button"
                   data-step-next="extras"
                   onClick={() => goToStep("extras")}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3 py-1 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-neutral-900 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:bg-neutral-800 sm:gap-1.5 sm:px-3 sm:text-[11.5px] dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
                 >
-                  <span>Next: Music &amp; Gift</span>
+                  <span className="sm:hidden">Next</span>
+                  <span className="hidden sm:inline">Next: Music &amp; Gift</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </>
@@ -1989,6 +2261,9 @@ function ComposeStudioInner() {
         qrDataUrl={qrDataUrl}
         pairUrl={pairUrl}
         isSynced={Boolean(activeDraftId)}
+        syncStatus={syncStatus}
+        onSyncNow={syncNow}
+        onStopSync={handleStopSync}
         showLanOverride={hostname === "localhost" || hostname === "127.0.0.1"}
       />
 

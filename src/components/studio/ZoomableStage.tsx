@@ -3,6 +3,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -25,6 +26,7 @@ interface ZoomableStageProps {
   onResetZoom?: () => void;
   allowUnzoomedOverflow?: boolean;
   clipOverflow?: boolean;
+  smoothTransition?: boolean;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
@@ -58,6 +60,9 @@ interface PanSession {
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
 
+const isBrowserZoomed = (): boolean =>
+  typeof window !== "undefined" && (window.visualViewport?.scale ?? 1) > 1.03;
+
 type StylusAwareTouch = Touch & { touchType?: string };
 
 function getDirectTouches(list: TouchList): Touch[] {
@@ -88,6 +93,7 @@ export function ZoomableStage({
   onResetZoom,
   allowUnzoomedOverflow = false,
   clipOverflow = true,
+  smoothTransition = false,
   className = "",
   style,
   children,
@@ -107,6 +113,23 @@ export function ZoomableStage({
   const tapCandidateRef = useRef<MultiTapCandidate | null>(null);
   const lastSingleTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const gestureActiveRef = useRef(false);
+  const [browserZoomed, setBrowserZoomed] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      const zoomed = isBrowserZoomed();
+      setBrowserZoomed((prev) => (prev === zoomed ? prev : zoomed));
+    };
+    sync();
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, []);
 
   useEffect(() => {
     transformRef.current = transform;
@@ -231,6 +254,11 @@ export function ZoomableStage({
       }
 
       if (direct.length >= 2) {
+        if (isBrowserZoomed() && transformRef.current.scale <= 1.02) {
+          onGestureStartRef.current?.();
+          setActive(true);
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         startPinchFromTouches(direct);
@@ -269,6 +297,9 @@ export function ZoomableStage({
       }
 
       if (direct.length >= 2) {
+        if (isBrowserZoomed() && transformRef.current.scale <= 1.02) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         if (!pinchRef.current) {
@@ -393,6 +424,9 @@ export function ZoomableStage({
     };
 
     const handleGesture = (e: Event) => {
+      if (isBrowserZoomed() && transformRef.current.scale <= 1.02) {
+        return;
+      }
       e.preventDefault();
     };
 
@@ -467,7 +501,10 @@ export function ZoomableStage({
           ? "overflow-visible"
           : "overflow-hidden"
       } ${className}`}
-      style={{ ...style, touchAction: "none" }}
+      style={{
+        ...style,
+        touchAction: browserZoomed && transform.scale <= 1.02 ? "pinch-zoom pan-x pan-y" : "none",
+      }}
     >
       <div
         className="flex h-full w-full items-center justify-center"
@@ -477,6 +514,7 @@ export function ZoomableStage({
               ? undefined
               : `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
           transformOrigin: "center center",
+          transition: smoothTransition ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)" : undefined,
         }}
       >
         {children}

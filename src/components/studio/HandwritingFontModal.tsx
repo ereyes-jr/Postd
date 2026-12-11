@@ -20,6 +20,7 @@ import {
   LayoutGrid,
   PenTool,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Smartphone,
   Sparkles,
@@ -32,8 +33,11 @@ import {
   type InkStroke,
   type StrokePoint,
 } from "@/lib/cardState";
-import { strokeToSvgPath } from "@/lib/ink";
+import { computeEffectivePressure, strokeToSvgPath } from "@/lib/ink";
+import { useAdaptiveDraftPull } from "@/lib/draftSync";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { SyncStatusPill, getSyncStatusSummary } from "./SyncStatusPill";
+import { useViewportProfile } from "@/lib/useViewportProfile";
 import { PREFERRED_DEFAULT_THEME_ID } from "@/lib/themes";
 import {
   ALL_FONT_CHARS,
@@ -88,6 +92,13 @@ export function HandwritingFontStudio({
   onClose,
 }: HandwritingFontStudioProps) {
   const savedFont = useSavedHandwritingFont();
+  const vp = useViewportProfile();
+  const showQrButton = !initialDraftId && !(vp.isCompactWidth && vp.isTouch);
+  const mobilePadH = Math.max(156, Math.min(260, Math.round(vp.height * 0.34)));
+  const mobilePadW = Math.min(
+    Math.round(vp.width - 52),
+    Math.round(mobilePadH * (GLYPH_BOX_W / GLYPH_BOX_H)),
+  );
 
   const [fontName, setFontName] = useState<string>(
     () => savedFont?.name || "My Handwriting",
@@ -137,15 +148,34 @@ export function HandwritingFontStudio({
   const livePathRef = useRef<SVGPathElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
   const pointsRef = useRef<StrokePoint[]>([]);
+  const [strokeCommitTick, setStrokeCommitTick] = useState(0);
+
+  // Prevent iOS Safari / in-app browser scroll & pull-to-refresh from hijacking single-finger strokes
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return undefined;
+    const blockSingleTouchScroll = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        e.preventDefault();
+      }
+    };
+    svg.addEventListener("touchstart", blockSingleTouchScroll, { passive: false });
+    svg.addEventListener("touchmove", blockSingleTouchScroll, { passive: false });
+    return () => {
+      svg.removeEventListener("touchstart", blockSingleTouchScroll);
+      svg.removeEventListener("touchmove", blockSingleTouchScroll);
+    };
+  }, []);
 
   const drawnCharsCount = useMemo(
     () => ALL_FONT_CHARS.filter((c) => (glyphs[c]?.length ?? 0) > 0).length,
     [glyphs],
   );
 
-  // Persist locally + compile live preview TTF cleanly on debounce
+  // Persist locally + compile live preview TTF cleanly on debounce (skipped while actively drawing a stroke)
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (activePointerIdRef.current !== null) return;
       try {
         const hasAny = Object.values(glyphs).some((list) => list.length > 0);
         let ttfBase64: string | undefined;
@@ -171,9 +201,9 @@ export function HandwritingFontStudio({
       } catch {
         // Ignore transient compile errors on incomplete strokes
       }
-    }, 180);
+    }, 360);
     return () => window.clearTimeout(timer);
-  }, [fontName, weight, glyphs, previewText]);
+  }, [fontName, weight, glyphs, previewText, strokeCommitTick]);
 
   // Hydrate if opened with ?draft=<id> on phone
   useEffect(() => {
@@ -200,19 +230,22 @@ export function HandwritingFontStudio({
     };
   }, [initialDraftId]);
 
-  // Push glyph updates to remote draft when paired
-  useEffect(() => {
-    if (!draftId || !dirtyRemoteRef.current) return undefined;
-    const timer = window.setTimeout(() => {
+  const pushFontDraftNow = useCallback(
+    (
+      targetDraftId: string,
+      nextName: string,
+      nextWeight: HandwritingFontWeight,
+      nextGlyphs: Record<string, InkStroke[]>,
+    ): Promise<number | null> => {
       const syncPayload: CardPayload = {
         ...createBlankCardPayload(PREFERRED_DEFAULT_THEME_ID),
         customFontDraft: {
-          name: fontName.trim() || "My Handwriting",
-          weight,
-          glyphs,
+          name: nextName.trim() || "My Handwriting",
+          weight: nextWeight,
+          glyphs: nextGlyphs,
         },
       };
-      fetch(`/api/drafts/${encodeURIComponent(draftId)}`, {
+      return fetch(`/api/drafts/${encodeURIComponent(targetDraftId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payload: syncPayload }),
@@ -224,38 +257,63 @@ export function HandwritingFontStudio({
           if (data?.updatedAt) {
             lastRemoteUpdatedRef.current = data.updatedAt;
             dirtyRemoteRef.current = false;
+            return data.updatedAt;
           }
+          return null;
         })
-        .catch(() => {});
+        .catch(() => null);
+    },
+    [],
+  );
+
+  const handleRemoteFontPayload = useCallback((remotePayload: CardPayload) => {
+    const incoming = remotePayload.customFontDraft;
+    if (!incoming) return;
+    setFontName(incoming.name || "My Handwriting");
+    setWeight(incoming.weight || "regular");
+    setGlyphs(incoming.glyphs || {});
+  }, []);
+
+  const handleRetryFontPush = useCallback((): Promise<number | null> => {
+    if (!draftId) return Promise.resolve(null);
+    return pushFontDraftNow(draftId, fontName, weight, glyphs);
+  }, [draftId, fontName, weight, glyphs, pushFontDraftNow]);
+
+  const {
+    syncStatus,
+    notifyPushStart,
+    notifyPushSuccess,
+    notifyPushError,
+    syncNow,
+  } = useAdaptiveDraftPull({
+    draftId,
+    isDirtyRef: dirtyRemoteRef,
+    lastSyncedAtRef: lastRemoteUpdatedRef,
+    onRemotePayload: handleRemoteFontPayload,
+    onRetryPush: handleRetryFontPush,
+  });
+
+  // Push glyph updates to remote draft when paired
+  useEffect(() => {
+    if (!draftId || !dirtyRemoteRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      notifyPushStart();
+      void pushFontDraftNow(draftId, fontName, weight, glyphs).then((updatedAt) => {
+        if (updatedAt) notifyPushSuccess(updatedAt);
+        else notifyPushError();
+      });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [draftId, fontName, weight, glyphs]);
-
-  // Poll incoming strokes written on paired phone or tablet
-  useEffect(() => {
-    if (!draftId) return undefined;
-    const interval = window.setInterval(() => {
-      if (document.visibilityState !== "visible" || dirtyRemoteRef.current) return;
-      fetch(`/api/drafts/${encodeURIComponent(draftId)}`)
-        .then((res) =>
-          res.ok
-            ? (res.json() as Promise<{ payload: CardPayload; updatedAt: number }>)
-            : null,
-        )
-        .then((data) => {
-          if (!data?.payload?.customFontDraft || dirtyRemoteRef.current) return;
-          if (data.updatedAt > lastRemoteUpdatedRef.current) {
-            lastRemoteUpdatedRef.current = data.updatedAt;
-            const incoming = data.payload.customFontDraft;
-            setFontName(incoming.name || "My Handwriting");
-            setWeight(incoming.weight || "regular");
-            setGlyphs(incoming.glyphs || {});
-          }
-        })
-        .catch(() => {});
-    }, 1500);
-    return () => window.clearInterval(interval);
-  }, [draftId]);
+  }, [
+    draftId,
+    fontName,
+    weight,
+    glyphs,
+    pushFontDraftNow,
+    notifyPushStart,
+    notifyPushSuccess,
+    notifyPushError,
+  ]);
 
   useEffect(() => {
     if (!qrOpen) return undefined;
@@ -274,7 +332,11 @@ export function HandwritingFontStudio({
 
   const handleOpenPhoneQr = () => {
     setQrOpen((o) => !o);
-    if (draftId) return;
+    if (draftId) {
+      syncNow();
+      return;
+    }
+    notifyPushStart();
     const initPayload: CardPayload = {
       ...createBlankCardPayload(PREFERRED_DEFAULT_THEME_ID),
       customFontDraft: {
@@ -294,27 +356,108 @@ export function HandwritingFontStudio({
           : null,
       )
       .then((data) => {
-        if (!data?.id) return;
+        if (!data?.id) {
+          notifyPushError();
+          return;
+        }
         setDraftId(data.id);
         lastRemoteUpdatedRef.current = data.updatedAt;
         dirtyRemoteRef.current = false;
+        notifyPushSuccess(data.updatedAt);
         if (data.lanIp && !lanIpManualRef.current) {
           setLanIp(data.lanIp);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        notifyPushError();
+      });
+  };
+
+  const handleStopSync = () => {
+    dirtyRemoteRef.current = false;
+    lastRemoteUpdatedRef.current = 0;
+    setDraftId(null);
+    setQrOpen(false);
+    if (mode === "page" && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("draft")) {
+        url.searchParams.delete("draft");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
+    setStatusMsg("Live phone sync stopped.");
+  };
+
+  const pickCoalescedOrNative = (native: PointerEvent): PointerEvent[] => {
+    const coalesced =
+      typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : null;
+    if (!coalesced || coalesced.length === 0) return [native];
+    const allValid = coalesced.every(
+      (ev) =>
+        Number.isFinite(ev.clientX) &&
+        Number.isFinite(ev.clientY) &&
+        !(ev.clientX === 0 && ev.clientY === 0),
+    );
+    if (!allValid) return [native];
+    const last = coalesced[coalesced.length - 1];
+    if (Math.hypot(last.clientX - native.clientX, last.clientY - native.clientY) > 14) {
+      return [native];
+    }
+    return coalesced;
   };
 
   const toBoxCoords = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return { x: GLYPH_BOX_W / 2, y: GLYPH_BOX_H / 2 };
     const rect = svg.getBoundingClientRect();
-    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * GLYPH_BOX_W;
-    const y = ((clientY - rect.top) / Math.max(1, rect.height)) * GLYPH_BOX_H;
+    const scale = Math.min(
+      Math.max(1, rect.width) / GLYPH_BOX_W,
+      Math.max(1, rect.height) / GLYPH_BOX_H,
+    );
+    const offsetX = (rect.width - GLYPH_BOX_W * scale) / 2;
+    const offsetY = (rect.height - GLYPH_BOX_H * scale) / 2;
+    const x = (clientX - rect.left - offsetX) / scale;
+    const y = (clientY - rect.top - offsetY) / scale;
     return {
       x: Math.round(Math.max(2, Math.min(GLYPH_BOX_W - 2, x)) * 100) / 100,
       y: Math.round(Math.max(2, Math.min(GLYPH_BOX_H - 2, y)) * 100) / 100,
     };
+  };
+
+  const eventToStrokePoint = (
+    ev: {
+      clientX: number;
+      clientY: number;
+      pressure?: number;
+      tiltX?: number;
+      tiltY?: number;
+      twist?: number;
+    },
+    prevPoint?: StrokePoint,
+  ): StrokePoint => {
+    const { x, y } = toBoxCoords(ev.clientX, ev.clientY);
+    const rawPressure =
+      typeof ev.pressure === "number" && ev.pressure > 0 ? ev.pressure : 0.5;
+    const tiltX = typeof ev.tiltX === "number" ? ev.tiltX : 0;
+    const tiltY = typeof ev.tiltY === "number" ? ev.tiltY : 0;
+    const twist = typeof ev.twist === "number" ? ev.twist : 0;
+
+    const dx = prevPoint ? x - prevPoint.x : 0;
+    const dy = prevPoint ? y - prevPoint.y : 0;
+    const hasTravelAngle = Boolean(prevPoint && Math.hypot(dx, dy) > 0.6);
+    const strokeAngle = hasTravelAngle ? Math.atan2(dy, dx) : 0;
+
+    const p = computeEffectivePressure(
+      "fountain",
+      rawPressure,
+      tiltX,
+      tiltY,
+      twist,
+      strokeAngle,
+      hasTravelAngle,
+    );
+
+    return { x, y, p };
   };
 
   const paintLivePath = useCallback(() => {
@@ -337,39 +480,55 @@ export function HandwritingFontStudio({
 
   const handlePadPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (activePointerIdRef.current !== null) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    window.getSelection()?.removeAllRanges();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointer capture
+    }
     activePointerIdRef.current = e.pointerId;
-    const { x, y } = toBoxCoords(e.clientX, e.clientY);
-    const p =
-      typeof e.pressure === "number" && e.pressure > 0 ? e.pressure : 0.55;
-    pointsRef.current = [{ x, y, p }];
+    const native = e.nativeEvent as PointerEvent & { twist?: number };
+    const pt = eventToStrokePoint(native);
+    pointsRef.current = [pt];
     paintLivePath();
   };
 
   const handlePadPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (activePointerIdRef.current !== e.pointerId) return;
     e.preventDefault();
-    const { x, y } = toBoxCoords(e.clientX, e.clientY);
-    const prev = pointsRef.current[pointsRef.current.length - 1];
-    if (!prev || Math.hypot(x - prev.x, y - prev.y) >= 0.45) {
-      const p =
-        typeof e.pressure === "number" && e.pressure > 0 ? e.pressure : 0.55;
-      pointsRef.current.push({ x, y, p });
+    const native = e.nativeEvent as PointerEvent & { twist?: number };
+    const samples = pickCoalescedOrNative(native);
+    let added = false;
+    for (const sample of samples) {
+      const prev = pointsRef.current[pointsRef.current.length - 1];
+      const pt = eventToStrokePoint(sample as PointerEvent & { twist?: number }, prev);
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.35) {
+        pointsRef.current.push(pt);
+        added = true;
+      }
+    }
+    if (added) {
       paintLivePath();
     }
   };
 
-  const finishPadStroke = (e: ReactPointerEvent<SVGSVGElement>) => {
+  const finishPadStroke = (e: ReactPointerEvent<SVGSVGElement>, isCancel = false) => {
     if (activePointerIdRef.current !== e.pointerId) return;
     activePointerIdRef.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore already-released pointers
     }
     const pts = [...pointsRef.current];
     pointsRef.current = [];
     if (livePathRef.current) livePathRef.current.setAttribute("d", "");
-    if (pts.length === 0) return;
+    setStrokeCommitTick((t) => t + 1);
+    if (pts.length === 0 || (isCancel && pts.length < 2)) return;
 
     const stroke: InkStroke = {
       id: `gf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -457,12 +616,12 @@ export function HandwritingFontStudio({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden rounded-[26px] border border-white/25 bg-[#fbfbfa]/95 shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/15 dark:bg-[#161618]/95 ${
-        mode === "page" ? "mx-auto w-full max-w-3xl" : "max-h-[92vh] w-full max-w-3xl"
+      className={`flex flex-col overflow-hidden rounded-[24px] border border-white/25 bg-[#fbfbfa]/95 shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:rounded-[26px] dark:border-white/15 dark:bg-[#161618]/95 ${
+        mode === "page" ? "mx-auto w-full max-w-3xl" : "max-h-[94dvh] w-full max-w-3xl"
       }`}
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/8 px-5 py-3.5 dark:border-white/10">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-black/8 px-3.5 py-2.5 sm:px-5 sm:py-3.5 dark:border-white/10">
         <div className="flex items-center gap-2.5">
           {mode === "page" && (
             <Link
@@ -473,14 +632,14 @@ export function HandwritingFontStudio({
               <LayoutGrid className="h-4 w-4" />
             </Link>
           )}
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm sm:h-9 sm:w-9">
             <PenTool className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900 dark:text-white">
+            <h2 className="text-[14.5px] font-semibold tracking-tight text-neutral-900 sm:text-[16px] dark:text-white">
               Make Your Own Handwriting Font
             </h2>
-            <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+            <p className="text-[11px] text-neutral-500 sm:text-[11.5px] dark:text-neutral-400">
               {drawnCharsCount} of {ALL_FONT_CHARS.length} characters drawn · Exports a real{" "}
               <code className="font-mono">.ttf</code> font
             </p>
@@ -488,12 +647,17 @@ export function HandwritingFontStudio({
         </div>
 
         <div className="flex items-center gap-2">
-          {!initialDraftId && (
+          <SyncStatusPill
+            status={syncStatus}
+            onClick={initialDraftId ? syncNow : handleOpenPhoneQr}
+            compactOnMobile
+          />
+          {showQrButton && (
             <button
               type="button"
               data-font-qr-btn="true"
               onClick={handleOpenPhoneQr}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition sm:px-3 sm:py-1.5 sm:text-xs ${
                 qrOpen
                   ? "bg-sky-600 text-white"
                   : "border border-black/10 bg-white/80 text-neutral-800 hover:bg-black/6 dark:border-white/15 dark:bg-white/10 dark:text-neutral-100"
@@ -517,9 +681,9 @@ export function HandwritingFontStudio({
       </div>
 
       {/* Scrollable Workspace */}
-      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-2.5 sm:space-y-4 sm:px-5 sm:py-4">
         {/* Optional QR Sync Box for iPhone / iPad */}
-        {qrOpen && !initialDraftId && (
+        {qrOpen && showQrButton && (
           <div
             data-font-qr-panel="true"
             className="flex flex-col items-center gap-3 rounded-2xl border border-sky-500/25 bg-sky-500/[0.06] p-4 sm:flex-row dark:border-sky-400/25 dark:bg-sky-400/10"
@@ -538,7 +702,9 @@ export function HandwritingFontStudio({
                 <span>Draw letters on iPhone or iPad</span>
               </div>
               <p className="text-[11.5px] leading-relaxed text-neutral-600 dark:text-neutral-300">
-                Scan this QR code with your iPhone or iPad camera. Every letter you draw appears here live!
+                {draftId
+                  ? getSyncStatusSummary(syncStatus)
+                  : "Scan this QR code with your iPhone or iPad camera. Every letter you draw appears here live!"}
               </p>
               {(hostname === "localhost" || hostname === "127.0.0.1") && (
                 <label className="flex items-center gap-2 pt-1 text-[11px] text-neutral-500">
@@ -555,17 +721,41 @@ export function HandwritingFontStudio({
                 </label>
               )}
               <p className="truncate font-mono text-[10px] text-neutral-400">{phonePairUrl}</p>
+              {draftId && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-font-sync-now="true"
+                    onClick={syncNow}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white/85 px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${syncStatus.state === "syncing" ? "animate-spin" : ""}`}
+                    />
+                    <span>Sync Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-font-stop-sync="true"
+                    onClick={handleStopSync}
+                    className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-500/18 dark:text-rose-300"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Stop Sync</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {/* Live Handwriting Preview Input */}
-        <div className="rounded-2xl border border-amber-500/25 bg-[#FCF9F2] p-3.5 shadow-inner dark:border-amber-400/25">
-          <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-amber-900/70">
+        <div className="rounded-2xl border border-amber-500/25 bg-[#FCF9F2] p-2.5 shadow-inner sm:p-3.5 dark:border-amber-400/25">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-amber-900/70 sm:text-[10.5px]">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3 w-3" /> Live Font Preview
             </span>
-            <span>
+            <span className={drawnCharsCount === 0 ? "hidden sm:inline" : "truncate"}>
               {drawnCharsCount === 0
                 ? "Draw letters below to see your font live"
                 : `${fontName || "My Handwriting"}`}
@@ -576,7 +766,7 @@ export function HandwritingFontStudio({
             value={previewText}
             onChange={(e) => setPreviewText(e.target.value)}
             placeholder="Type anything to test your handwriting…"
-            className="w-full bg-transparent text-2xl text-[#2A211B] placeholder:text-neutral-400 focus:outline-none sm:text-3xl"
+            className="w-full bg-transparent text-xl text-[#2A211B] placeholder:text-neutral-400 focus:outline-none sm:text-3xl"
             style={{
               fontFamily:
                 drawnCharsCount > 0
@@ -587,19 +777,40 @@ export function HandwritingFontStudio({
         </div>
 
         {/* Pad + Controls Split */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[236px_1fr]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[236px_1fr] sm:gap-4">
           {/* Touch / Apple Pencil Glyph Pad */}
           <div className="flex flex-col items-center gap-2">
-            <div className="relative flex aspect-[120/140] w-full max-w-[224px] items-center justify-center overflow-hidden rounded-2xl border border-amber-800/20 bg-[#FAF5EB] shadow-inner">
+            <div
+              className="relative flex aspect-[120/140] w-full touch-none select-none items-center justify-center overflow-hidden rounded-2xl border border-amber-800/20 bg-[#FAF5EB] shadow-inner sm:max-w-[236px]"
+              style={
+                vp.isCompactWidth
+                  ? {
+                      width: `${mobilePadW}px`,
+                      touchAction: "none",
+                      WebkitUserSelect: "none",
+                      WebkitTouchCallout: "none",
+                    }
+                  : {
+                      touchAction: "none",
+                      WebkitUserSelect: "none",
+                      WebkitTouchCallout: "none",
+                    }
+              }
+            >
               <svg
                 ref={svgRef}
+                data-font-pad-svg="true"
                 viewBox={`0 0 ${GLYPH_BOX_W} ${GLYPH_BOX_H}`}
                 onPointerDown={handlePadPointerDown}
                 onPointerMove={handlePadPointerMove}
-                onPointerUp={finishPadStroke}
-                onPointerCancel={finishPadStroke}
-                style={{ touchAction: "none" }}
-                className="h-full w-full cursor-crosshair select-none"
+                onPointerUp={(e) => finishPadStroke(e, false)}
+                onPointerCancel={(e) => finishPadStroke(e, true)}
+                style={{
+                  touchAction: "none",
+                  WebkitUserSelect: "none",
+                  WebkitTouchCallout: "none",
+                }}
+                className="h-full w-full touch-none cursor-crosshair select-none"
                 aria-label={`Draw character ${activeChar}`}
               >
                 {/* Ruled Handwriting Guides */}
@@ -668,7 +879,14 @@ export function HandwritingFontStudio({
               </span>
             </div>
 
-            <div className="flex w-full max-w-[224px] items-center justify-between gap-1">
+            <div
+              className="flex w-full items-center justify-between gap-1 sm:max-w-[236px]"
+              style={
+                vp.isCompactWidth
+                  ? { maxWidth: `${Math.max(mobilePadW, 220)}px` }
+                  : undefined
+              }
+            >
               <button
                 type="button"
                 onClick={() => stepChar(-1)}
@@ -745,14 +963,14 @@ export function HandwritingFontStudio({
             </div>
 
             {/* Set Filter Tabs */}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex rounded-full bg-black/6 p-0.5 text-[11px] font-semibold dark:bg-white/10">
                 {CHAR_TABS.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id)}
-                    className={`rounded-full px-3 py-1 transition ${
+                    className={`whitespace-nowrap rounded-full px-3 py-1 transition ${
                       activeTab === t.id
                         ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
                         : "text-neutral-600 dark:text-neutral-300"
@@ -821,12 +1039,12 @@ export function HandwritingFontStudio({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 bg-white/80 px-5 py-3 dark:border-white/10 dark:bg-neutral-900/80">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-black/8 bg-white/80 px-3.5 py-2.5 sm:px-5 sm:py-3 dark:border-white/10 dark:bg-neutral-900/80">
         <button
           type="button"
           data-download-ttf="true"
           onClick={handleDownloadTtf}
-          className="inline-flex items-center gap-1.5 rounded-full border border-black/12 bg-white px-4 py-2 text-xs font-semibold text-neutral-800 shadow-xs transition hover:bg-black/5 dark:border-white/15 dark:bg-white/10 dark:text-white"
+          className="inline-flex items-center gap-1.5 rounded-full border border-black/12 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-xs transition hover:bg-black/5 sm:px-4 sm:py-2 dark:border-white/15 dark:bg-white/10 dark:text-white"
         >
           <Download className="h-3.5 w-3.5" />
           <span>Download .ttf Font</span>
@@ -836,7 +1054,7 @@ export function HandwritingFontStudio({
           {mode === "page" && (
             <Link
               href="/compose"
-              className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+              className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-neutral-800 sm:px-4 sm:py-2 dark:bg-white dark:text-neutral-900"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Done (Saved in Browser)</span>
@@ -847,7 +1065,7 @@ export function HandwritingFontStudio({
               type="button"
               data-apply-handwriting-font="true"
               onClick={() => void handleUseInCard()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#FA2D48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#e11d48]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#FA2D48] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#e11d48] sm:px-4 sm:py-2"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Use in Card</span>
@@ -878,7 +1096,7 @@ export function HandwritingFontModal({
       role="dialog"
       aria-modal="true"
       aria-label="Make Your Own Handwriting Font"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-md sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 backdrop-blur-md sm:p-4"
     >
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl">
         <HandwritingFontStudio mode="modal" onClose={onClose} {...rest} />

@@ -63,6 +63,10 @@ function renderStaticStickersHtml(
       const top = ((s.y / CARD_VIEWBOX_HEIGHT) * 100).toFixed(2);
       const width = (22 * s.scale).toFixed(2);
       const rot = Math.round(s.rotation);
+      const flipTransform =
+        s.flipX || s.flipY
+          ? ` scale(${s.flipX ? -1 : 1},${s.flipY ? -1 : 1})`
+          : "";
       let inner = "";
       if (s.customDataUrl && s.customDataUrl.startsWith("data:image/")) {
         inner = `<img src="${escapeHtml(s.customDataUrl)}" alt="" style="width:100%;height:100%;object-fit:contain;filter:${DIE_CUT_FILTER};" />`;
@@ -80,7 +84,7 @@ function renderStaticStickersHtml(
         }
       }
       if (!inner) return "";
-      return `<div style="position:absolute;left:${left}%;top:${top}%;width:${width}%;aspect-ratio:1/1;transform:translate(-50%,-50%) rotate(${rot}deg);pointer-events:none;">${inner}</div>`;
+      return `<div style="position:absolute;left:${left}%;top:${top}%;width:${width}%;aspect-ratio:1/1;transform:translate(-50%,-50%) rotate(${rot}deg)${flipTransform};pointer-events:none;">${inner}</div>`;
     })
     .join("");
 
@@ -1179,6 +1183,8 @@ ${
       var loopAt = TRACK.loopMode === "bgm" && typeof TRACK.loopStartSec === "number" ? TRACK.loopStartSec : startAt;
       if (!embeddedAudio) {
         embeddedAudio = new Audio(TRACK.dataUrl);
+        embeddedAudio.setAttribute("playsinline", "true");
+        embeddedAudio.playsInline = true;
         embeddedAudio.addEventListener("loadedmetadata", function() {
           var d = isFinite(embeddedAudio.duration) ? embeddedAudio.duration : 0;
           if (d > 0 && startAt > 0) embeddedAudio.currentTime = Math.min(startAt, Math.max(0, d - 0.5));
@@ -1216,8 +1222,8 @@ ${
       if (!ytFrame) {
         ytFrame = document.createElement("iframe");
         ytFrame.setAttribute("allow", "autoplay; encrypted-media");
-        ytFrame.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;right:0;border:0;";
-        ytFrame.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(TRACK.videoId) + "?autoplay=1&enablejsapi=1&playsinline=1&controls=0&rel=0&start=" + ytStart;
+        ytFrame.style.cssText = "position:fixed;width:200px;height:112px;left:-9999px;bottom:0;opacity:0.01;pointer-events:none;border:0;";
+        ytFrame.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(TRACK.videoId) + "?autoplay=1&enablejsapi=1&playsinline=1&controls=1&rel=0&start=" + ytStart;
         ytFrame.addEventListener("load", function() {
           if (ytFrame && ytFrame.contentWindow) {
             ytFrame.contentWindow.postMessage(JSON.stringify({ event: "listening" }), "*");

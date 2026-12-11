@@ -140,8 +140,6 @@ function hitTestDropSurface(
 
 export function StudioBottomStickerDock({
   targetSurface,
-  showSideToggle = false,
-  onSelectSide,
   onAddSticker,
   onDragHoverSurface,
   onDone,
@@ -417,10 +415,10 @@ export function StudioBottomStickerDock({
     <>
       <div
         data-sticker-bottom-dock="true"
-        className="pointer-events-none fixed inset-x-0 bottom-2 z-30 flex select-none justify-center px-2 sm:bottom-3 sm:px-4"
+        className="relative z-30 flex w-full shrink-0 select-none justify-center px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-3"
         style={{ WebkitTouchCallout: "none" }}
       >
-        <div className="pointer-events-auto flex w-full max-w-[980px] flex-col gap-2 rounded-[26px] border border-white/30 bg-white/88 px-3 py-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.36)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/90">
+        <div className="pointer-events-auto flex max-h-[40dvh] w-full max-w-[980px] flex-col gap-2 overflow-y-auto overscroll-contain rounded-[24px] border border-white/30 bg-white/88 px-2.5 py-2 shadow-[0_18px_50px_rgba(0,0,0,0.36)] backdrop-blur-2xl sm:rounded-[26px] sm:px-3 sm:py-2.5 dark:border-white/15 dark:bg-neutral-900/90">
           {/* Row 1: Category Pills + Inline Search + Target Side + Done */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Wrapping Category Strip (ensures Custom is never clipped) */}
@@ -454,10 +452,10 @@ export function StudioBottomStickerDock({
               })}
             </div>
 
-            {/* Search + Target Side + Done */}
-            <div className="flex items-center gap-1.5">
+            {/* Search + Done */}
+            <div className="flex w-full items-center gap-1.5 sm:w-auto">
               {pack !== "custom" && (
-                <label className="relative flex items-center">
+                <label className="relative flex min-w-0 flex-1 items-center sm:flex-none">
                   <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-neutral-400" />
                   <input
                     type="search"
@@ -473,7 +471,7 @@ export function StudioBottomStickerDock({
                     placeholder={`Search ${activePackInfo?.label ?? "stickers"}…`}
                     aria-label="Search stickers"
                     data-sticker-search="true"
-                    className="h-7 w-36 rounded-full border border-black/10 bg-white/90 pl-7 pr-6 text-[11.5px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none sm:w-44 dark:border-white/15 dark:bg-neutral-800 dark:text-white dark:focus:border-white"
+                    className="h-8 w-full min-w-0 rounded-full border border-black/10 bg-white/90 pl-7 pr-6 text-[16px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none sm:h-7 sm:w-44 sm:text-[11.5px] dark:border-white/15 dark:bg-neutral-800 dark:text-white dark:focus:border-white"
                   />
                   {searchQuery && (
                     <button
@@ -490,39 +488,6 @@ export function StudioBottomStickerDock({
                     </button>
                   )}
                 </label>
-              )}
-
-              {showSideToggle && onSelectSide && (
-                <div
-                  role="group"
-                  aria-label="Tap target page"
-                  className="inline-flex items-center rounded-full bg-black/6 p-0.5 text-[10.5px] font-semibold dark:bg-white/10"
-                >
-                  <button
-                    type="button"
-                    data-sticker-target="left"
-                    onClick={() => onSelectSide("left")}
-                    className={`rounded-full px-2 py-0.5 transition ${
-                      targetSurface === "left"
-                        ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-700 dark:text-white"
-                        : "text-neutral-600 dark:text-neutral-300"
-                    }`}
-                  >
-                    Left
-                  </button>
-                  <button
-                    type="button"
-                    data-sticker-target="right"
-                    onClick={() => onSelectSide("right")}
-                    className={`rounded-full px-2 py-0.5 transition ${
-                      targetSurface === "right"
-                        ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-700 dark:text-white"
-                        : "text-neutral-600 dark:text-neutral-300"
-                    }`}
-                  >
-                    Right
-                  </button>
-                </div>
               )}
 
               <button

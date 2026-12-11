@@ -192,7 +192,7 @@ export function SpreadInkOverlay({
     const svg = svgRef.current;
     if (!svg || disabled) return undefined;
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) {
+      if (e.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1.03) {
         e.preventDefault();
       }
     };
@@ -433,8 +433,9 @@ export function SpreadInkOverlay({
       onPointerCancel={finishStroke}
       onContextMenu={(e) => e.preventDefault()}
       data-spread-ink-overlay="true"
+      style={{ touchAction: disabled ? "manipulation" : "none" }}
       className={`absolute inset-0 z-20 h-full w-full overflow-hidden select-none ${
-        disabled ? "pointer-events-none" : "touch-none cursor-crosshair"
+        disabled ? "pointer-events-none" : "cursor-crosshair"
       }`}
     >
       <path

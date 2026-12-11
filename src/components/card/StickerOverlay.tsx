@@ -23,9 +23,15 @@ interface StickerOverlayProps {
 
 export function StickerGraphic({ sticker }: { sticker: PlacedSticker }) {
   const [failedPrivateUrl, setFailedPrivateUrl] = useState<string | null>(null);
+  const flipTransform =
+    sticker.flipX || sticker.flipY
+      ? `scale(${sticker.flipX ? -1 : 1}, ${sticker.flipY ? -1 : 1})`
+      : undefined;
+
+  let content: React.ReactNode = null;
 
   if (sticker.customDataUrl) {
-    return (
+    content = (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={sticker.customDataUrl}
@@ -35,10 +41,8 @@ export function StickerGraphic({ sticker }: { sticker: PlacedSticker }) {
         style={{ filter: DIE_CUT_FILTER }}
       />
     );
-  }
-
-  if (sticker.imageUrl && sticker.imageUrl.startsWith("https://")) {
-    return (
+  } else if (sticker.imageUrl && sticker.imageUrl.startsWith("https://")) {
+    content = (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={sticker.imageUrl}
@@ -49,63 +53,70 @@ export function StickerGraphic({ sticker }: { sticker: PlacedSticker }) {
         style={{ filter: DIE_CUT_FILTER }}
       />
     );
+  } else {
+    const catalogItem = getStickerById(sticker.stickerId);
+    const pkmnId = sticker.pokemonId ?? catalogItem?.pokemonId;
+    if (typeof pkmnId === "number") {
+      content = (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={getPokemonArtworkUrl(pkmnId)}
+          alt={catalogItem?.label ?? `Pokémon #${pkmnId}`}
+          draggable={false}
+          className="pointer-events-none h-full w-full object-contain"
+          style={{ filter: DIE_CUT_FILTER }}
+        />
+      );
+    } else if (catalogItem?.twemojiHex) {
+      content = (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={getTwemojiUrl(catalogItem.twemojiHex)}
+          alt={catalogItem.label}
+          draggable={false}
+          className="pointer-events-none h-full w-full object-contain"
+          style={{ filter: DIE_CUT_FILTER }}
+        />
+      );
+    } else {
+      const privateImgUrl = getPrivateStickerImageUrl(catalogItem);
+      if (privateImgUrl && failedPrivateUrl !== privateImgUrl) {
+        content = (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={privateImgUrl}
+            alt={catalogItem?.label ?? sticker.stickerId}
+            draggable={false}
+            onError={() => setFailedPrivateUrl(privateImgUrl)}
+            className="pointer-events-none h-full w-full object-contain"
+            style={{ filter: DIE_CUT_FILTER }}
+          />
+        );
+      } else {
+        const svgMarkup = renderStickerSvgMarkup(sticker.stickerId);
+        if (svgMarkup) {
+          content = (
+            <div
+              className="pointer-events-none h-full w-full [&>svg]:h-full [&>svg]:w-full"
+              style={{ filter: DIE_CUT_FILTER }}
+              dangerouslySetInnerHTML={{ __html: svgMarkup }}
+            />
+          );
+        }
+      }
+    }
   }
 
-  const catalogItem = getStickerById(sticker.stickerId);
-  const pkmnId = sticker.pokemonId ?? catalogItem?.pokemonId;
-  if (typeof pkmnId === "number") {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={getPokemonArtworkUrl(pkmnId)}
-        alt={catalogItem?.label ?? `Pokémon #${pkmnId}`}
-        draggable={false}
-        className="pointer-events-none h-full w-full object-contain"
-        style={{ filter: DIE_CUT_FILTER }}
-      />
-    );
-  }
+  if (!content) return null;
 
-  if (catalogItem?.twemojiHex) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={getTwemojiUrl(catalogItem.twemojiHex)}
-        alt={catalogItem.label}
-        draggable={false}
-        className="pointer-events-none h-full w-full object-contain"
-        style={{ filter: DIE_CUT_FILTER }}
-      />
-    );
-  }
-
-  const privateImgUrl = getPrivateStickerImageUrl(catalogItem);
-  if (privateImgUrl && failedPrivateUrl !== privateImgUrl) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={privateImgUrl}
-        alt={catalogItem?.label ?? sticker.stickerId}
-        draggable={false}
-        onError={() => setFailedPrivateUrl(privateImgUrl)}
-        className="pointer-events-none h-full w-full object-contain"
-        style={{ filter: DIE_CUT_FILTER }}
-      />
-    );
-  }
-
-  const svgMarkup = renderStickerSvgMarkup(sticker.stickerId);
-  if (svgMarkup) {
-    return (
-      <div
-        className="pointer-events-none h-full w-full [&>svg]:h-full [&>svg]:w-full"
-        style={{ filter: DIE_CUT_FILTER }}
-        dangerouslySetInnerHTML={{ __html: svgMarkup }}
-      />
-    );
-  }
-
-  return null;
+  return (
+    <div
+      className="pointer-events-none h-full w-full"
+      style={flipTransform ? { transform: flipTransform } : undefined}
+    >
+      {content}
+    </div>
+  );
 }
 
 export function StickerOverlay({ stickers, surface }: StickerOverlayProps) {

@@ -658,7 +658,7 @@ export function HomeHub() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[30px]"
+            className="relative max-h-[92dvh] w-full max-w-3xl overflow-y-auto overscroll-contain rounded-[30px]"
           >
             <QuickStartTips onClose={() => setTipsOpen(false)} />
           </div>

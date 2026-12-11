@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { Copy, Minus, Plus, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import { Copy, FlipHorizontal2, FlipVertical2, Minus, Plus, RotateCcw, RotateCw, Trash2 } from "lucide-react";
 import {
   CARD_VIEWBOX_HEIGHT,
   CARD_VIEWBOX_WIDTH,
@@ -235,6 +235,32 @@ export function StickerLayer({
                     className="rounded-full p-1 hover:bg-black/8"
                   >
                     <Plus className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-sticker-flip-x="true"
+                    aria-label="Flip sticker horizontally"
+                    aria-pressed={Boolean(s.flipX)}
+                    title="Mirror left / right"
+                    onClick={() => onUpdate(s.id, { flipX: !s.flipX })}
+                    className={`rounded-full p-1 transition ${
+                      s.flipX ? "bg-neutral-900 text-white" : "hover:bg-black/8"
+                    }`}
+                  >
+                    <FlipHorizontal2 className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-sticker-flip-y="true"
+                    aria-label="Flip sticker vertically"
+                    aria-pressed={Boolean(s.flipY)}
+                    title="Mirror top / bottom"
+                    onClick={() => onUpdate(s.id, { flipY: !s.flipY })}
+                    className={`rounded-full p-1 transition ${
+                      s.flipY ? "bg-neutral-900 text-white" : "hover:bg-black/8"
+                    }`}
+                  >
+                    <FlipVertical2 className="h-3 w-3" />
                   </button>
                   <button
                     type="button"

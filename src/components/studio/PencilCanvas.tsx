@@ -24,6 +24,7 @@ import {
 } from "@/lib/cardState";
 import {
   type EraserKind,
+  computeEffectivePressure,
   erasePathFromStrokes,
   getStrokeOpacity,
   strokeHitsCircle,
@@ -31,6 +32,19 @@ import {
 } from "@/lib/ink";
 
 export type GuideStyle = "lined" | "calligraphy" | "dots" | "off";
+
+export interface FocusFieldRequest {
+  side: CardPanelSide;
+  field: "left-note" | "body";
+  cursorPos: number;
+  seq: number;
+}
+
+export interface TextFocusInfo {
+  side: CardPanelSide;
+  field: "left-note" | "recipient" | "headline" | "body" | "signature";
+  caretProgress: number;
+}
 
 interface PencilCanvasProps {
   theme: CardTheme;
@@ -41,6 +55,10 @@ interface PencilCanvasProps {
   inkTool: InkTool;
   selectMode?: boolean;
   textMode?: boolean;
+  isTouch?: boolean;
+  focusFieldRequest?: FocusFieldRequest | null;
+  onTextFocusChange?: (info: TextFocusInfo | null) => void;
+  drawingDisabled?: boolean;
   eraserMode: boolean;
   eraserKind?: EraserKind;
   palmRejection: boolean;
@@ -48,6 +66,8 @@ interface PencilCanvasProps {
   isActivePanel?: boolean;
   onActivatePanel?: () => void;
   onUpdatePayload?: (patch: Partial<CardPayload>) => void;
+  onLeftNoteOverflow?: (fitLeftText: string, overflowText: string) => void;
+  onBodyBackspaceAtStart?: () => void;
   onEnterTextMode?: () => void;
   compactSpread?: boolean;
   spreadJoined?: boolean;
@@ -80,47 +100,91 @@ const RULED_Y_ROWS = Array.from({ length: 13 }, (_, i) => 78 + i * 34);
 const DOT_X_COLS = Array.from({ length: 15 }, (_, i) => 42 + i * 24);
 const DOT_Y_ROWS = Array.from({ length: 20 }, (_, i) => 62 + i * 24);
 
-function computeEffectivePressure(
-  tool: InkTool,
-  basePressure: number,
-  tiltX: number,
-  tiltY: number,
-  twist: number,
-  strokeAngle: number,
-  hasTravelAngle: boolean,
-): number {
-  const tiltDeg = Math.hypot(tiltX, tiltY);
-  const tiltMag = Math.min(1, tiltDeg / 70);
-  const nibAngle =
-    twist > 0
-      ? (twist * Math.PI) / 180
-      : tiltMag > 0.12
-        ? Math.atan2(tiltY, tiltX)
-        : Math.PI / 5;
+function estimateTextareaProgress(el: HTMLTextAreaElement): number {
+  const caret = el.selectionStart ?? el.value.length;
+  const before = el.value.slice(0, caret);
+  const style = window.getComputedStyle(el);
+  const fontSize = parseFloat(style.fontSize) || 16;
+  const lineHeightRaw = parseFloat(style.lineHeight);
+  const lineHeight = Number.isFinite(lineHeightRaw) ? lineHeightRaw : fontSize * 1.5;
+  const approxCharsPerLine = Math.max(12, el.clientWidth / (fontSize * 0.55));
+  let lineIndex = 0;
+  for (const seg of before.split("\n")) {
+    lineIndex += Math.max(1, Math.ceil(Math.max(1, seg.length) / approxCharsPerLine));
+  }
+  const visibleLines = Math.max(1, el.clientHeight / lineHeight);
+  const raw = Math.max(0, lineIndex - 0.5) / visibleLines;
+  return Math.max(0.08, Math.min(0.92, raw));
+}
 
-  switch (tool) {
-    case "calligraphy": {
-      const dirFactor = hasTravelAngle
-        ? 0.28 + 0.88 * Math.abs(Math.sin(strokeAngle - nibAngle))
-        : 0.72;
-      const p = Math.max(0.18, basePressure * 1.08) * dirFactor;
-      return Math.round(Math.max(0.12, Math.min(1.45, p)) * 100) / 100;
+function splitOverflowText(
+  el: HTMLTextAreaElement,
+  fullText: string,
+): { fitText: string; overflowText: string } | null {
+  if (el.clientHeight <= 0 || el.clientWidth <= 0 || el.scrollHeight <= el.clientHeight + 2) {
+    return null;
+  }
+  const style = window.getComputedStyle(el);
+  const mirror = document.createElement("div");
+  mirror.style.position = "fixed";
+  mirror.style.top = "-9999px";
+  mirror.style.left = "-9999px";
+  mirror.style.visibility = "hidden";
+  mirror.style.pointerEvents = "none";
+  mirror.style.width = `${el.clientWidth}px`;
+  mirror.style.fontFamily = style.fontFamily;
+  mirror.style.fontSize = style.fontSize;
+  mirror.style.fontWeight = style.fontWeight;
+  mirror.style.fontStyle = style.fontStyle;
+  mirror.style.lineHeight = style.lineHeight;
+  mirror.style.letterSpacing = style.letterSpacing;
+  mirror.style.padding = style.padding;
+  mirror.style.boxSizing = style.boxSizing;
+  mirror.style.whiteSpace = "pre-wrap";
+  mirror.style.wordBreak = "break-word";
+  mirror.style.overflowWrap = "break-word";
+
+  document.body.appendChild(mirror);
+  let best = 0;
+  try {
+    let lo = 0;
+    let hi = fullText.length;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      mirror.textContent = fullText.slice(0, mid) || "\u200b";
+      if (mirror.scrollHeight <= el.clientHeight + 1) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
     }
-    case "pencil": {
-      // Tilting Apple Pencil past ~20 degrees widens graphite shading naturally
-      const shadeBoost = tiltDeg > 20 ? 1 + ((tiltDeg - 20) / 50) * 0.9 : 1;
-      const p = (0.32 + basePressure * 0.55) * shadeBoost;
-      return Math.round(Math.max(0.12, Math.min(1.85, p)) * 100) / 100;
-    }
-    case "marker": {
-      const p = 0.86 + basePressure * 0.24 + tiltMag * 0.25;
-      return Math.round(Math.max(0.45, Math.min(1.38, p)) * 100) / 100;
-    }
-    case "fountain":
-    default: {
-      return Math.round(Math.max(0.1, Math.min(1.08, basePressure)) * 100) / 100;
+  } finally {
+    mirror.remove();
+  }
+
+  let splitIdx = best;
+  if (
+    splitIdx > 0 &&
+    splitIdx < fullText.length &&
+    !/\s/.test(fullText[splitIdx]) &&
+    !/\s/.test(fullText[splitIdx - 1])
+  ) {
+    const backtrackStart = Math.max(0, splitIdx - 30);
+    for (let i = splitIdx - 1; i >= backtrackStart; i--) {
+      if (/\s/.test(fullText[i])) {
+        splitIdx = i + 1;
+        break;
+      }
     }
   }
+
+  if (splitIdx <= 0) return null;
+
+  return {
+    fitText: fullText.slice(0, splitIdx).trimEnd(),
+    overflowText: fullText.slice(splitIdx).replace(/^[ \t\r\n]+/, ""),
+  };
 }
 
 export function PencilCanvas({
@@ -132,6 +196,10 @@ export function PencilCanvas({
   inkTool,
   selectMode = false,
   textMode = false,
+  isTouch = false,
+  focusFieldRequest = null,
+  onTextFocusChange,
+  drawingDisabled = false,
   eraserMode,
   eraserKind = "object",
   palmRejection,
@@ -139,6 +207,8 @@ export function PencilCanvas({
   isActivePanel = true,
   onActivatePanel,
   onUpdatePayload,
+  onLeftNoteOverflow,
+  onBodyBackspaceAtStart,
   onEnterTextMode,
   compactSpread = false,
   spreadJoined = false,
@@ -154,6 +224,10 @@ export function PencilCanvas({
 }: PencilCanvasProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const panelClipId = `pencil-panel-clip-${uid}`;
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [panelWidth, setPanelWidth] = useState(0);
+  const leftTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const livePathRef = useRef<SVGPathElement | null>(null);
   const activeStrokeMetaRef = useRef<{
@@ -234,9 +308,9 @@ export function PencilCanvas({
 
   useEffect(() => {
     const svg = svgRef.current;
-    if (!svg || selectMode || textMode) return undefined;
+    if (!svg || selectMode || textMode || drawingDisabled) return undefined;
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) {
+      if (e.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1.03) {
         e.preventDefault();
       }
     };
@@ -244,7 +318,39 @@ export function PencilCanvas({
     return () => {
       svg.removeEventListener("touchstart", handleTouchStart);
     };
-  }, [selectMode, textMode]);
+  }, [selectMode, textMode, drawingDisabled]);
+
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const sync = () => {
+      const w = Math.floor(el.clientWidth);
+      if (w > 0) setPanelWidth((prev) => (prev === w ? prev : w));
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!focusFieldRequest || !textMode || focusFieldRequest.side !== activeSide) return;
+    const raf = window.requestAnimationFrame(() => {
+      const target =
+        focusFieldRequest.field === "left-note"
+          ? leftTextareaRef.current
+          : bodyTextareaRef.current;
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      const pos = Math.max(0, Math.min(target.value.length, focusFieldRequest.cursorPos));
+      try {
+        target.setSelectionRange(pos, pos);
+      } catch {
+        // Ignore if selection range cannot be set
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusFieldRequest, textMode, activeSide]);
 
   const eraserRadius =
     eraserKind === "pixel" ? Math.max(6, brushSize * 2.1) : Math.max(10, brushSize * 2.0);
@@ -364,7 +470,7 @@ export function PencilCanvas({
 
   const handlePointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     onActivatePanel?.();
-    if (selectMode || textMode) return;
+    if (selectMode || textMode || drawingDisabled) return;
     if (gestureActive && e.pointerType === "touch") return;
     if (e.pointerType === "pen") {
       onPenDetected?.();
@@ -407,7 +513,7 @@ export function PencilCanvas({
   };
 
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (selectMode || textMode) return;
+    if (selectMode || textMode || drawingDisabled) return;
     if (gestureActive && e.pointerType === "touch") return;
     const native = e.nativeEvent as PointerEvent & {
       twist?: number;
@@ -508,6 +614,35 @@ export function PencilCanvas({
   const typo = getCardTypographySizes(payload.textSizeScale);
   const leftNoteAlign = payload.leftNoteAlign ?? "left";
   const fontStack = getCardFontStack(payload.fontFamily);
+  const scaleFactor =
+    payload.textSizeScale === "sm" ? 0.86 : payload.textSizeScale === "lg" ? 1.18 : 1;
+  const cqwSizes = {
+    recipient: 3.0 * scaleFactor,
+    headline: 6.0 * scaleFactor,
+    body: 3.85 * scaleFactor,
+    signature: 3.85 * scaleFactor,
+    leftNote: 4.15 * scaleFactor,
+  };
+  const getFieldScaling = (cqw: number) => {
+    const targetPx = panelWidth > 0 ? (panelWidth * cqw) / 100 : 16;
+    const useInverseScale = isTouch && panelWidth > 0 && targetPx < 15.9;
+    const scale = useInverseScale ? Math.max(0.35, Math.min(1, targetPx / 16)) : 1;
+    return { targetPx, useInverseScale, scale };
+  };
+  const leftScale = getFieldScaling(cqwSizes.leftNote);
+  const recipientScale = getFieldScaling(cqwSizes.recipient);
+  const headlineScale = getFieldScaling(cqwSizes.headline);
+  const bodyScale = getFieldScaling(cqwSizes.body);
+  const signatureScale = getFieldScaling(cqwSizes.signature);
+
+  const handleFieldBlur = () => {
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (!active?.closest("[data-inline-left-editor], [data-inline-text-editor]")) {
+        onTextFocusChange?.(null);
+      }
+    });
+  };
   const sizeClass = spreadJoined
     ? fillContainer
       ? "h-full w-full"
@@ -530,6 +665,7 @@ export function PencilCanvas({
 
   return (
     <div
+      ref={panelRef}
       data-canvas-panel={activeSide}
       data-sticker-drop-surface={activeSide}
       data-guide-style={guideStyle}
@@ -681,25 +817,84 @@ export function PencilCanvas({
                 onActivatePanel?.();
               }}
               data-inline-left-editor="true"
-              className="pointer-events-auto flex flex-1 flex-col rounded-xl border border-dashed border-amber-800/35 bg-white/45 p-3 transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20"
+              className="pointer-events-auto flex flex-1 min-h-0 flex-col rounded-xl border border-dashed border-amber-800/35 bg-white/45 p-2 transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20"
             >
-              <span className="mb-1.5 block font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+              <span className="mb-1 block shrink-0 font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                 Left Page Note (Optional)
               </span>
-              <textarea
-                data-inline-field="left-note"
-                aria-label="Inside left page note"
-                value={payload.leftNote ?? ""}
-                onChange={(e) => onUpdatePayload({ leftNote: e.target.value })}
-                placeholder="Type a personal letter or note here if you aren't drawing with a stylus…"
-                className="w-full flex-1 resize-none bg-transparent text-[#3E3026] placeholder:text-[#7C6552]/45 focus:outline-none"
-                style={{
-                  fontFamily: fontStack,
-                  fontSize: typo.leftNote,
-                  lineHeight: 1.6,
-                  textAlign: leftNoteAlign,
-                }}
-              />
+              <div className="relative min-h-0 flex-1 w-full">
+                <textarea
+                  ref={leftTextareaRef}
+                  data-inline-field="left-note"
+                  aria-label="Inside left page note"
+                  value={payload.leftNote ?? ""}
+                  onFocus={(e) =>
+                    onTextFocusChange?.({
+                      side: "left",
+                      field: "left-note",
+                      caretProgress: estimateTextareaProgress(e.currentTarget),
+                    })
+                  }
+                  onClick={(e) =>
+                    onTextFocusChange?.({
+                      side: "left",
+                      field: "left-note",
+                      caretProgress: estimateTextareaProgress(e.currentTarget),
+                    })
+                  }
+                  onKeyUp={(e) =>
+                    onTextFocusChange?.({
+                      side: "left",
+                      field: "left-note",
+                      caretProgress: estimateTextareaProgress(e.currentTarget),
+                    })
+                  }
+                  onBlur={handleFieldBlur}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    const prevVal = payload.leftNote ?? "";
+                    if (onLeftNoteOverflow && nextVal.length > prevVal.length) {
+                      const split = splitOverflowText(e.currentTarget, nextVal);
+                      if (split && (split.overflowText.length > 0 || nextVal.endsWith("\n"))) {
+                        onLeftNoteOverflow(split.fitText, split.overflowText);
+                        return;
+                      }
+                    }
+                    onUpdatePayload({ leftNote: nextVal });
+                    onTextFocusChange?.({
+                      side: "left",
+                      field: "left-note",
+                      caretProgress: estimateTextareaProgress(e.currentTarget),
+                    });
+                  }}
+                  placeholder="Type a personal letter or note here if you aren't drawing with a stylus…"
+                  className="resize-none overflow-hidden bg-transparent text-[#3E3026] placeholder:text-[#7C6552]/45 focus:outline-none"
+                  style={
+                    leftScale.useInverseScale
+                      ? {
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          width: `${(100 / leftScale.scale).toFixed(3)}%`,
+                          height: `${(100 / leftScale.scale).toFixed(3)}%`,
+                          fontFamily: fontStack,
+                          fontSize: "16px",
+                          lineHeight: 1.6,
+                          textAlign: leftNoteAlign,
+                          transform: `scale(${leftScale.scale})`,
+                          transformOrigin: "top left",
+                        }
+                      : {
+                          width: "100%",
+                          height: "100%",
+                          fontFamily: fontStack,
+                          fontSize: typo.leftNote,
+                          lineHeight: 1.6,
+                          textAlign: leftNoteAlign,
+                        }
+                  }
+                />
+              </div>
             </div>
           ) : (
             <div
@@ -765,71 +960,247 @@ export function PencilCanvas({
                 onActivatePanel?.();
               }}
               data-inline-text-editor="true"
-              className="pointer-events-auto my-auto flex w-full max-w-[84%] flex-col gap-1.5"
+              className="pointer-events-auto my-auto flex w-full max-w-[84%] flex-1 min-h-0 flex-col justify-center gap-1.5 py-1"
               style={{ fontFamily: fontStack }}
             >
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+              <label className="block shrink-0 rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
                 <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Recipient
                 </span>
-                <input
-                  type="text"
-                  data-inline-field="recipient"
-                  aria-label="Recipient"
-                  value={payload.recipient}
-                  onChange={(e) => onUpdatePayload({ recipient: e.target.value })}
-                  placeholder="Recipient name"
-                  className="w-full bg-transparent text-center tracking-[0.16em] uppercase text-[#7C6552] placeholder:text-[#7C6552]/45 focus:outline-none"
-                  style={{ fontSize: typo.recipient }}
-                />
+                <div
+                  className="relative w-full"
+                  style={{ height: `${Math.max(16, Math.ceil(recipientScale.targetPx * 1.45))}px` }}
+                >
+                  <input
+                    type="text"
+                    data-inline-field="recipient"
+                    aria-label="Recipient"
+                    value={payload.recipient}
+                    onFocus={() =>
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "recipient",
+                        caretProgress: 0.22,
+                      })
+                    }
+                    onBlur={handleFieldBlur}
+                    onChange={(e) => {
+                      onUpdatePayload({ recipient: e.target.value });
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "recipient",
+                        caretProgress: 0.22,
+                      });
+                    }}
+                    placeholder="Recipient name"
+                    className="bg-transparent text-center tracking-[0.16em] uppercase text-[#7C6552] placeholder:text-[#7C6552]/45 focus:outline-none"
+                    style={
+                      recipientScale.useInverseScale
+                        ? {
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: `${(100 / recipientScale.scale).toFixed(3)}%`,
+                            height: `${(100 / recipientScale.scale).toFixed(3)}%`,
+                            fontSize: "16px",
+                            transform: `scale(${recipientScale.scale})`,
+                            transformOrigin: "top left",
+                          }
+                        : {
+                            width: "100%",
+                            height: "100%",
+                            fontSize: typo.recipient,
+                          }
+                    }
+                  />
+                </div>
               </label>
 
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+              <label className="block shrink-0 rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
                 <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Headline
                 </span>
-                <input
-                  type="text"
-                  data-inline-field="headline"
-                  aria-label="Headline"
-                  value={payload.greetingHeadline}
-                  onChange={(e) => onUpdatePayload({ greetingHeadline: e.target.value })}
-                  placeholder="Card headline"
-                  className="w-full bg-transparent text-center font-normal tracking-wide placeholder:opacity-45 focus:outline-none"
-                  style={{ color: theme.palette.inkPrimary, fontSize: typo.headline }}
-                />
+                <div
+                  className="relative w-full"
+                  style={{ height: `${Math.max(20, Math.ceil(headlineScale.targetPx * 1.4))}px` }}
+                >
+                  <input
+                    type="text"
+                    data-inline-field="headline"
+                    aria-label="Headline"
+                    value={payload.greetingHeadline}
+                    onFocus={() =>
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "headline",
+                        caretProgress: 0.36,
+                      })
+                    }
+                    onBlur={handleFieldBlur}
+                    onChange={(e) => {
+                      onUpdatePayload({ greetingHeadline: e.target.value });
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "headline",
+                        caretProgress: 0.36,
+                      });
+                    }}
+                    placeholder="Card headline"
+                    className="bg-transparent text-center font-normal tracking-wide placeholder:opacity-45 focus:outline-none"
+                    style={
+                      headlineScale.useInverseScale
+                        ? {
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: `${(100 / headlineScale.scale).toFixed(3)}%`,
+                            height: `${(100 / headlineScale.scale).toFixed(3)}%`,
+                            color: theme.palette.inkPrimary,
+                            fontSize: "16px",
+                            transform: `scale(${headlineScale.scale})`,
+                            transformOrigin: "top left",
+                          }
+                        : {
+                            width: "100%",
+                            height: "100%",
+                            color: theme.palette.inkPrimary,
+                            fontSize: typo.headline,
+                          }
+                    }
+                  />
+                </div>
               </label>
 
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
+              <label className="flex flex-1 min-h-[3.8em] flex-col rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+                <span className="block shrink-0 font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Message
                 </span>
-                <textarea
-                  rows={3}
-                  data-inline-field="body"
-                  aria-label="Message"
-                  value={payload.greetingBody}
-                  onChange={(e) => onUpdatePayload({ greetingBody: e.target.value })}
-                  placeholder="Write your message…"
-                  className="w-full resize-none bg-transparent text-center leading-relaxed text-[#4A3B31]/90 placeholder:text-[#4A3B31]/40 focus:outline-none"
-                  style={{ fontSize: typo.body }}
-                />
+                <div className="relative min-h-[2.6em] flex-1 w-full">
+                  <textarea
+                    ref={bodyTextareaRef}
+                    rows={3}
+                    data-inline-field="body"
+                    aria-label="Message"
+                    value={payload.greetingBody}
+                    onFocus={(e) =>
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "body",
+                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                      })
+                    }
+                    onClick={(e) =>
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "body",
+                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                      })
+                    }
+                    onKeyUp={(e) =>
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "body",
+                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                      })
+                    }
+                    onBlur={handleFieldBlur}
+                    onChange={(e) => {
+                      onUpdatePayload({ greetingBody: e.target.value });
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "body",
+                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                      });
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Backspace" &&
+                        e.currentTarget.selectionStart === 0 &&
+                        e.currentTarget.selectionEnd === 0 &&
+                        !payload.greetingBody &&
+                        onBodyBackspaceAtStart
+                      ) {
+                        e.preventDefault();
+                        onBodyBackspaceAtStart();
+                      }
+                    }}
+                    placeholder="Write your message…"
+                    className="resize-none overflow-y-auto bg-transparent text-center leading-relaxed text-[#4A3B31]/90 placeholder:text-[#4A3B31]/40 focus:outline-none"
+                    style={
+                      bodyScale.useInverseScale
+                        ? {
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: `${(100 / bodyScale.scale).toFixed(3)}%`,
+                            height: `${(100 / bodyScale.scale).toFixed(3)}%`,
+                            fontSize: "16px",
+                            lineHeight: 1.625,
+                            transform: `scale(${bodyScale.scale})`,
+                            transformOrigin: "top left",
+                          }
+                        : {
+                            width: "100%",
+                            height: "100%",
+                            fontSize: typo.body,
+                          }
+                    }
+                  />
+                </div>
               </label>
 
-              <label className="block rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
+              <label className="block shrink-0 rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
                 <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
                   Signature
                 </span>
-                <textarea
-                  rows={2}
-                  data-inline-field="signature"
-                  aria-label="Signature"
-                  value={payload.signature}
-                  onChange={(e) => onUpdatePayload({ signature: e.target.value })}
-                  placeholder="Signature"
-                  className="w-full resize-none bg-transparent text-center italic text-[#6B5443] placeholder:text-[#6B5443]/40 focus:outline-none"
-                  style={{ fontSize: typo.signature }}
-                />
+                <div
+                  className="relative w-full"
+                  style={{ height: `${Math.max(24, Math.ceil(signatureScale.targetPx * 2.8))}px` }}
+                >
+                  <textarea
+                    rows={2}
+                    data-inline-field="signature"
+                    aria-label="Signature"
+                    value={payload.signature}
+                    onFocus={() =>
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "signature",
+                        caretProgress: 0.8,
+                      })
+                    }
+                    onBlur={handleFieldBlur}
+                    onChange={(e) => {
+                      onUpdatePayload({ signature: e.target.value });
+                      onTextFocusChange?.({
+                        side: "right",
+                        field: "signature",
+                        caretProgress: 0.8,
+                      });
+                    }}
+                    placeholder="Signature"
+                    className="resize-none bg-transparent text-center italic text-[#6B5443] placeholder:text-[#6B5443]/40 focus:outline-none"
+                    style={
+                      signatureScale.useInverseScale
+                        ? {
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: `${(100 / signatureScale.scale).toFixed(3)}%`,
+                            height: `${(100 / signatureScale.scale).toFixed(3)}%`,
+                            fontSize: "16px",
+                            lineHeight: 1.4,
+                            transform: `scale(${signatureScale.scale})`,
+                            transformOrigin: "top left",
+                          }
+                        : {
+                            width: "100%",
+                            height: "100%",
+                            fontSize: typo.signature,
+                          }
+                    }
+                  />
+                </div>
               </label>
             </div>
           ) : (
@@ -903,9 +1274,9 @@ export function PencilCanvas({
           if (e.pointerType === "pen") setHoverNib(null);
           setEraserCursor(null);
         }}
-        style={{ touchAction: "none" }}
+        style={{ touchAction: selectMode || textMode || drawingDisabled ? "manipulation" : "none" }}
         className={`relative z-10 h-full w-full overflow-hidden select-none ${
-          selectMode || textMode
+          selectMode || textMode || drawingDisabled
             ? "cursor-default"
             : eraserMode
               ? "cursor-cell"
@@ -1011,26 +1382,17 @@ export function PencilCanvas({
         />
       )}
 
-      {/* Top Panel Watermark + Live Apple Pencil Tilt/Pressure Pill */}
-      <div className="pointer-events-none absolute inset-x-4 top-3.5 z-10 flex items-center justify-between gap-2">
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
-            spreadJoined && isActivePanel
-              ? "bg-[#b91c1c]/12 text-[#991b1b]"
-              : "bg-black/5 text-neutral-500"
-          }`}
-        >
-          {activeSide === "left" ? "Inside Left" : "Inside Right"}
-        </span>
-        {hoverNib && isActivePanel && (
+      {/* Live Apple Pencil Tilt/Pressure Pill */}
+      {hoverNib && isActivePanel && (
+        <div className="pointer-events-none absolute inset-x-4 top-3.5 z-10 flex items-center justify-end gap-2">
           <span
             data-pencil-telemetry="true"
             className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[9.5px] font-semibold tabular-nums text-amber-800 dark:text-amber-200"
           >
             Apple Pencil · Tilt {hoverNib.tiltDeg}° · {hoverNib.pressurePct}%
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {strokes.length === 0 && !payload.leftNote?.trim() && !textMode && activeSide === "left" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center">

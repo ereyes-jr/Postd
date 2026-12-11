@@ -1,11 +1,23 @@
 import { NextResponse } from "next/server";
 import type { CardPayload } from "@/lib/cardState";
 import { createStoredCard } from "@/lib/cardStore";
+import { checkRateLimit, getClientIp, rateLimitedResponse } from "@/lib/rateLimit";
 
 const MAX_BODY_BYTES = 2_600_000;
 const HEX_SALT_RE = /^[a-f0-9]{16,64}$/i;
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(`cards:post:${getClientIp(request)}`, {
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return rateLimitedResponse(
+      rl.retryAfterSec,
+      "Too many cards published recently. Please wait a few minutes.",
+    );
+  }
+
   try {
     const rawText = await request.text();
     if (!rawText || rawText.length > MAX_BODY_BYTES) {

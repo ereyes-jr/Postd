@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import {
   analyzeAudioUrlSoundCheckGain,
   dbToLinearGain,
+  getAudioContext,
   getMasterVolume,
   getSoundCheckEnabled,
   perceptualVolumeGain,
@@ -1139,6 +1140,7 @@ export interface ActiveYoutubeSpec {
 
 export interface MusicSnapshot {
   isPlaying: boolean;
+  autoplayBlocked: boolean;
   trackId: MusicTrackId;
   title: string;
   isCustomAudio: boolean;
@@ -1149,6 +1151,7 @@ export interface MusicSnapshot {
 
 const SERVER_MUSIC_SNAPSHOT: MusicSnapshot = {
   isPlaying: false,
+  autoplayBlocked: false,
   trackId: DEFAULT_MUSIC_TRACK_ID,
   title: "Jazz Brunch (Vince-Style Piano)",
   isCustomAudio: false,
@@ -1161,12 +1164,15 @@ let currentSnapshot: MusicSnapshot = { ...SERVER_MUSIC_SNAPSHOT };
 const musicListeners = new Set<() => void>();
 
 let audioElement: HTMLAudioElement | null = null;
+let audioSourceNode: MediaElementAudioSourceNode | null = null;
+let audioGainNode: GainNode | null = null;
 let currentAudioMeasuredGain = 1;
 let customLoopStartSec = 0;
 let customLoopEndSec = 15;
 let customLoopMode: MusicLoopMode = "loop";
 let customLoopActive = false;
 let youtubeSeekHandler: ((sec: number) => void) | null = null;
+let youtubeRetryHandler: (() => void) | null = null;
 
 function notifyMusicListeners() {
   for (const listener of musicListeners) {
@@ -1198,6 +1204,41 @@ export function useMusicState(): MusicSnapshot {
 
 export function registerYoutubeSeekHandler(fn: ((sec: number) => void) | null): void {
   youtubeSeekHandler = fn;
+}
+
+export function registerYoutubeRetryHandler(fn: (() => void) | null): void {
+  youtubeRetryHandler = fn;
+}
+
+export function setMusicAutoplayBlocked(blocked: boolean): void {
+  if (currentSnapshot.autoplayBlocked === blocked) return;
+  currentSnapshot = {
+    ...currentSnapshot,
+    autoplayBlocked: blocked,
+  };
+  notifyMusicListeners();
+}
+
+export function retryBlockedAudio(): boolean {
+  getAudioContext();
+  if (audioElement) {
+    const playAttempt = audioElement.play();
+    if (playAttempt && typeof playAttempt.catch === "function") {
+      void playAttempt
+        .then(() => {
+          setMusicAutoplayBlocked(false);
+        })
+        .catch(() => {
+          setMusicAutoplayBlocked(true);
+        });
+    }
+    return true;
+  }
+  if (currentSnapshot.activeYoutube && youtubeRetryHandler) {
+    youtubeRetryHandler();
+    return true;
+  }
+  return false;
 }
 
 export function reportYoutubeTelemetry(currentTimeSec: number, durationSec: number): void {
@@ -1242,10 +1283,63 @@ export function seekMusicTo(sec: number): void {
 function clearAudioElement() {
   customLoopActive = false;
   currentAudioMeasuredGain = 1;
+  if (audioSourceNode) {
+    try {
+      audioSourceNode.disconnect();
+    } catch {
+      // Ignore already-disconnected nodes
+    }
+    audioSourceNode = null;
+  }
+  if (audioGainNode) {
+    try {
+      audioGainNode.disconnect();
+    } catch {
+      // Ignore already-disconnected nodes
+    }
+    audioGainNode = null;
+  }
   if (audioElement) {
     audioElement.pause();
     audioElement.src = "";
     audioElement = null;
+  }
+}
+
+function attachWebAudioGain(audio: HTMLAudioElement, targetGain: number): void {
+  const ctx = getAudioContext();
+  if (!ctx || typeof ctx.createMediaElementSource !== "function") {
+    audio.volume = targetGain;
+    return;
+  }
+  try {
+    const source = ctx.createMediaElementSource(audio);
+    const gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(targetGain, ctx.currentTime);
+    source.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    audioSourceNode = source;
+    audioGainNode = gainNode;
+    // Let Web Audio GainNode enforce volume (HTMLAudioElement.volume is read-only 1.0 on iOS)
+    audio.volume = 1;
+  } catch {
+    audio.volume = targetGain;
+  }
+}
+
+function applyCurrentAudioGain(vol: number): void {
+  const clamped = Math.max(0, Math.min(1, vol));
+  if (audioGainNode) {
+    const ctx = getAudioContext();
+    if (ctx) {
+      audioGainNode.gain.setTargetAtTime(clamped, ctx.currentTime, 0.03);
+    } else {
+      audioGainNode.gain.value = clamped;
+    }
+    return;
+  }
+  if (audioElement) {
+    audioElement.volume = clamped;
   }
 }
 
@@ -1261,10 +1355,13 @@ function computeEffectiveAudioVolume(fallbackGain = 1): number {
 
 export function stopMusic(): void {
   clearAudioElement();
-  if (!currentSnapshot.isPlaying && !currentSnapshot.activeYoutube) return;
+  if (!currentSnapshot.isPlaying && !currentSnapshot.activeYoutube && !currentSnapshot.autoplayBlocked) {
+    return;
+  }
   currentSnapshot = {
     ...currentSnapshot,
     isPlaying: false,
+    autoplayBlocked: false,
     currentTimeSec: 0,
     activeYoutube: null,
   };
@@ -1279,21 +1376,30 @@ export function startMusicTrack(
 ): void {
   if (typeof window === "undefined") return;
 
+  // Unlock shared Web Audio context synchronously inside user gesture on mobile Safari/iOS
+  getAudioContext();
   clearAudioElement();
 
   if (customAudio?.dataUrl) {
     const audio = new Audio(customAudio.dataUrl);
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "true");
+    (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
     customLoopActive = true;
     customLoopMode = "loop";
     customLoopStartSec = Math.max(0, customAudio.startSec || 0);
     const clipLen = Math.max(3, Math.min(30, customAudio.durationSec || 15));
     customLoopEndSec = customLoopStartSec + clipLen;
-    audio.volume = computeEffectiveAudioVolume(1);
+    attachWebAudioGain(audio, computeEffectiveAudioVolume(1));
 
     void analyzeAudioUrlSoundCheckGain(customAudio.dataUrl).then((gain) => {
       if (audioElement !== audio) return;
       currentAudioMeasuredGain = gain;
-      audio.volume = computeEffectiveAudioVolume(1);
+      applyCurrentAudioGain(computeEffectiveAudioVolume(1));
+    });
+
+    audio.addEventListener("playing", () => {
+      if (audioElement === audio) setMusicAutoplayBlocked(false);
     });
 
     audio.addEventListener("loadedmetadata", () => {
@@ -1323,10 +1429,20 @@ export function startMusicTrack(
     });
 
     audioElement = audio;
-    void audio.play().catch(() => {});
+    const playAttempt = audio.play();
+    if (playAttempt && typeof playAttempt.catch === "function") {
+      void playAttempt
+        .then(() => {
+          if (audioElement === audio) setMusicAutoplayBlocked(false);
+        })
+        .catch(() => {
+          if (audioElement === audio) setMusicAutoplayBlocked(true);
+        });
+    }
 
     currentSnapshot = {
       isPlaying: true,
+      autoplayBlocked: false,
       trackId,
       title: customAudio.name.replace(/\.[^.]+$/, ""),
       isCustomAudio: true,
@@ -1345,6 +1461,7 @@ export function startMusicTrack(
   if (track.source === "none") {
     currentSnapshot = {
       isPlaying: false,
+      autoplayBlocked: false,
       trackId: "none",
       title: track.title,
       isCustomAudio: false,
@@ -1391,6 +1508,7 @@ export function startMusicTrack(
     if (!videoId) {
       currentSnapshot = {
         isPlaying: false,
+        autoplayBlocked: false,
         trackId: normalized,
         title,
         isCustomAudio: false,
@@ -1404,6 +1522,7 @@ export function startMusicTrack(
 
     currentSnapshot = {
       isPlaying: true,
+      autoplayBlocked: false,
       trackId: normalized,
       title,
       isCustomAudio: false,
@@ -1426,6 +1545,9 @@ export function startMusicTrack(
 
   if (track.source === "mp3" && track.audioPath) {
     const audio = new Audio(track.audioPath);
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "true");
+    (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
     const startSec = Math.max(0, resolvedPlayback.startSec ?? 0);
     const loopMode: MusicLoopMode = resolvedPlayback.loopMode ?? (track.isGameOst ? "bgm" : "loop");
     const loopReturn = Math.max(0, resolvedPlayback.loopStartSec ?? startSec);
@@ -1439,12 +1561,16 @@ export function startMusicTrack(
 
     const presetGain = dbToLinearGain(track.loudnessOffsetDb ?? 0);
     currentAudioMeasuredGain = presetGain;
-    audio.volume = computeEffectiveAudioVolume(presetGain);
+    attachWebAudioGain(audio, computeEffectiveAudioVolume(presetGain));
 
     void analyzeAudioUrlSoundCheckGain(track.audioPath).then((gain) => {
       if (audioElement !== audio) return;
       currentAudioMeasuredGain = gain;
-      audio.volume = computeEffectiveAudioVolume(gain);
+      applyCurrentAudioGain(computeEffectiveAudioVolume(gain));
+    });
+
+    audio.addEventListener("playing", () => {
+      if (audioElement === audio) setMusicAutoplayBlocked(false);
     });
 
     audio.addEventListener("loadedmetadata", () => {
@@ -1466,9 +1592,9 @@ export function startMusicTrack(
       if (customLoopMode === "once") {
         const remaining = effectiveEnd - audio.currentTime;
         if (remaining > 0 && remaining <= 1.2) {
-          audio.volume = Math.max(0, baseVol * (remaining / 1.2));
+          applyCurrentAudioGain(Math.max(0, baseVol * (remaining / 1.2)));
         } else {
-          audio.volume = baseVol;
+          applyCurrentAudioGain(baseVol);
         }
         if (audio.currentTime >= effectiveEnd || audio.ended) {
           stopMusic();
@@ -1477,7 +1603,7 @@ export function startMusicTrack(
       } else {
         if (audio.currentTime >= effectiveEnd || audio.ended) {
           audio.currentTime = Math.min(customLoopStartSec, Math.max(0, dur - 0.5));
-          audio.volume = baseVol;
+          applyCurrentAudioGain(baseVol);
           void audio.play().catch(() => {});
         }
       }
@@ -1491,10 +1617,20 @@ export function startMusicTrack(
     });
 
     audioElement = audio;
-    void audio.play().catch(() => {});
+    const playAttempt = audio.play();
+    if (playAttempt && typeof playAttempt.catch === "function") {
+      void playAttempt
+        .then(() => {
+          if (audioElement === audio) setMusicAutoplayBlocked(false);
+        })
+        .catch(() => {
+          if (audioElement === audio) setMusicAutoplayBlocked(true);
+        });
+    }
 
     currentSnapshot = {
       isPlaying: true,
+      autoplayBlocked: false,
       trackId: track.id,
       title: track.title,
       isCustomAudio: false,
@@ -1521,6 +1657,6 @@ export function toggleMusicTrack(
 
 export function syncMusicVolume(): void {
   if (audioElement) {
-    audioElement.volume = computeEffectiveAudioVolume(currentAudioMeasuredGain);
+    applyCurrentAudioGain(computeEffectiveAudioVolume(currentAudioMeasuredGain));
   }
 }

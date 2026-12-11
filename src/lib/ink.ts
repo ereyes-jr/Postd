@@ -44,6 +44,48 @@ function hasRealPressureVariance(stroke: InkStroke): boolean {
   return false;
 }
 
+export function computeEffectivePressure(
+  tool: InkTool,
+  basePressure: number,
+  tiltX: number,
+  tiltY: number,
+  twist: number,
+  strokeAngle: number,
+  hasTravelAngle: boolean,
+): number {
+  const tiltDeg = Math.hypot(tiltX, tiltY);
+  const tiltMag = Math.min(1, tiltDeg / 70);
+  const nibAngle =
+    twist > 0
+      ? (twist * Math.PI) / 180
+      : tiltMag > 0.12
+        ? Math.atan2(tiltY, tiltX)
+        : Math.PI / 5;
+
+  switch (tool) {
+    case "calligraphy": {
+      const dirFactor = hasTravelAngle
+        ? 0.28 + 0.88 * Math.abs(Math.sin(strokeAngle - nibAngle))
+        : 0.72;
+      const p = Math.max(0.18, basePressure * 1.08) * dirFactor;
+      return Math.round(Math.max(0.12, Math.min(1.45, p)) * 100) / 100;
+    }
+    case "pencil": {
+      const shadeBoost = tiltDeg > 20 ? 1 + ((tiltDeg - 20) / 50) * 0.9 : 1;
+      const p = (0.32 + basePressure * 0.55) * shadeBoost;
+      return Math.round(Math.max(0.12, Math.min(1.85, p)) * 100) / 100;
+    }
+    case "marker": {
+      const p = 0.86 + basePressure * 0.24 + tiltMag * 0.25;
+      return Math.round(Math.max(0.45, Math.min(1.38, p)) * 100) / 100;
+    }
+    case "fountain":
+    default: {
+      return Math.round(Math.max(0.1, Math.min(1.08, basePressure)) * 100) / 100;
+    }
+  }
+}
+
 export function getStrokeOpacity(tool?: InkTool): number {
   if (tool === "pencil") return 0.76;
   if (tool === "marker") return 0.86;

@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from
 import type { CardTheme, LightBulbSpec } from "@/themes/types";
 import { resolveEnvelopeSpec } from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
+import { useViewportProfile } from "@/lib/useViewportProfile";
 import type { CardPayload } from "@/lib/cardState";
 import { CardFront } from "./CardFront";
 import { CardBack } from "./CardBack";
@@ -59,10 +60,7 @@ export function CardStage({
   onResetZoom,
 }: CardStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [viewport, setViewport] = useState<{ w: number; h: number }>({
-    w: 1200,
-    h: 820,
-  });
+  const vp = useViewportProfile();
 
   const [isHovered, setIsHovered] = useState(false);
   const [sheen, setSheen] = useState({ x: 0.5, y: 0.14, active: false });
@@ -97,18 +95,12 @@ export function CardStage({
 
   const prevAngleRef = useRef(targetAngle);
 
-  useEffect(() => {
-    const updateSize = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
-    };
-    updateSize();
-    window.addEventListener("resize", updateSize);
-    return () => window.removeEventListener("resize", updateSize);
-  }, []);
-
   const aspect = parseAspectRatio(theme.aspectRatio);
-  const maxH = Math.max(280, Math.min(540, viewport.h - 170));
-  const panelWidth = Math.min(maxH * aspect, Math.max(220, viewport.w - 36));
+  const maxH = Math.max(
+    190,
+    Math.min(540, vp.height - (vp.isCompactHeight ? 210 : 170)),
+  );
+  const panelWidth = Math.min(maxH * aspect, Math.max(170, vp.width - 32));
   const panelHeight = panelWidth / aspect;
 
   // Gentle tactile cover lift when hovering over a closed card
@@ -218,7 +210,7 @@ export function CardStage({
     const minX = Math.min(0, xL, xR);
     const maxX = Math.max(0, xL, xR);
     const visibleWidth = Math.max(panelWidth, maxX - minX);
-    return Math.min(1, Math.max(0.45, (viewport.w - 32) / visibleWidth));
+    return Math.min(1, Math.max(0.45, (vp.width - 32) / visibleWidth));
   });
 
   const stageZ = useTransform(springAngle, (a) =>

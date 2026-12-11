@@ -242,17 +242,17 @@ export function NewCardWizardModal({
   return (
     <div
       onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2.5 backdrop-blur-md sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Start a New Card"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] border border-white/25 bg-[#fbfbfa]/95 shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/15 dark:bg-[#161618]/95"
+        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[24px] border border-white/25 bg-[#fbfbfa]/95 shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:rounded-[28px] dark:border-white/15 dark:bg-[#161618]/95"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-black/8 px-5 py-4 dark:border-white/10">
+        <div className="flex shrink-0 items-center justify-between border-b border-black/8 px-4 py-3 sm:px-5 sm:py-4 dark:border-white/10">
           <div className="flex items-center gap-2.5">
             {backStep && (
               <button
@@ -295,7 +295,7 @@ export function NewCardWizardModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5">
           {step === "choose" && (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <button
@@ -413,8 +413,8 @@ export function NewCardWizardModal({
           )}
 
           {step === "scratch-envelope" && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
                 {envelopeChoices.map((env) => {
                   const spec = env.spec!;
                   const selected = selectedEnvelopeId === env.id;
@@ -424,7 +424,7 @@ export function NewCardWizardModal({
                       type="button"
                       data-scratch-envelope={env.id}
                       onClick={() => setSelectedEnvelopeId(env.id)}
-                      className={`relative flex flex-col items-center gap-2 rounded-2xl border p-3 transition ${
+                      className={`relative flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition sm:gap-2 sm:p-3 ${
                         selected
                           ? "border-[#FA2D48] bg-[#FA2D48]/[0.06] shadow-sm dark:bg-[#FA2D48]/[0.14]"
                           : "border-black/10 bg-white hover:bg-neutral-50 dark:border-white/12 dark:bg-white/[0.05]"
@@ -432,18 +432,18 @@ export function NewCardWizardModal({
                     >
                       {/* Miniature Sealed Envelope Preview */}
                       <div
-                        className="relative h-16 w-24 overflow-hidden rounded-lg border border-black/15 shadow-xs"
+                        className="relative h-12 w-20 overflow-hidden rounded-lg border border-black/15 shadow-xs sm:h-16 sm:w-24"
                         style={{ backgroundColor: spec.colorHex }}
                       >
                         <div
-                          className="absolute inset-x-0 top-0 h-8"
+                          className="absolute inset-x-0 top-0 h-6 sm:h-8"
                           style={{
                             backgroundColor: spec.flapColorHex,
                             clipPath: "polygon(0 0, 100% 0, 50% 100%)",
                           }}
                         />
                         <span
-                          className="absolute top-[22px] left-1/2 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full border border-white/30 text-[8px] text-white shadow"
+                          className="absolute top-[16px] left-1/2 flex h-3.5 w-3.5 -translate-x-1/2 items-center justify-center rounded-full border border-white/30 text-[7px] text-white shadow sm:top-[22px] sm:h-4 sm:w-4 sm:text-[8px]"
                           style={{ backgroundColor: spec.sealHex }}
                         >
                           ✦
@@ -466,18 +466,6 @@ export function NewCardWizardModal({
                     </button>
                   );
                 })}
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  data-scratch-next="cover"
-                  onClick={() => setStep("scratch-cover")}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
-                >
-                  <span>Next: Pick Front Cover</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
               </div>
             </div>
           )}
@@ -608,20 +596,43 @@ export function NewCardWizardModal({
                 </div>
               )}
 
-              <div className="flex items-center justify-end pt-2">
-                <button
-                  type="button"
-                  data-scratch-start="true"
-                  onClick={handleFinishScratch}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
-                >
-                  <span>Start Creating</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
             </div>
           )}
         </div>
+
+        {step === "scratch-envelope" && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-black/8 bg-white/85 px-4 py-2.5 sm:px-5 sm:py-3 dark:border-white/10 dark:bg-neutral-900/85">
+            <span className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+              Selected:{" "}
+              <strong className="text-neutral-900 dark:text-white">
+                {envelopeChoices.find((e) => e.id === selectedEnvelopeId)?.label ?? "Envelope"}
+              </strong>
+            </span>
+            <button
+              type="button"
+              data-scratch-next="cover"
+              onClick={() => setStep("scratch-cover")}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+            >
+              <span>Next: Front Cover</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {step === "scratch-cover" && (
+          <div className="flex shrink-0 items-center justify-end border-t border-black/8 bg-white/85 px-4 py-2.5 sm:px-5 sm:py-3 dark:border-white/10 dark:bg-neutral-900/85">
+            <button
+              type="button"
+              data-scratch-start="true"
+              onClick={handleFinishScratch}
+              className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+            >
+              <span>Start Creating</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

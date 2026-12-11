@@ -11,6 +11,7 @@ import {
   Play,
   Repeat,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Upload,
@@ -41,6 +42,7 @@ import {
   useMusicState,
 } from "@/lib/music";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useViewportProfile } from "@/lib/useViewportProfile";
 import {
   analyzeAudioUrlSmartBgm,
   setMasterVolume,
@@ -199,6 +201,9 @@ export function MusicPickerModal({
   const [shelf, setShelf] = useState<LibraryShelfId>("suggested");
   const [librarySearch, setLibrarySearch] = useState("");
   const [soundCheckInfoOpen, setSoundCheckInfoOpen] = useState(false);
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const vp = useViewportProfile();
+  const showFullAudioControls = !vp.isCompactWidth || mobileControlsOpen;
 
   const [customMaxStart, setCustomMaxStart] = useState(45);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -685,31 +690,31 @@ export function MusicPickerModal({
   return (
     <div
       onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 backdrop-blur-md sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-2.5 backdrop-blur-md sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Soundtrack Library"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/25 bg-[#fbfbfa]/95 shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/15 dark:bg-[#161618]/95"
+        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/25 bg-[#fbfbfa]/95 shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/15 dark:bg-[#161618]/95"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-black/8 px-5 py-3.5 dark:border-white/10">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#FA2D48] to-[#D6002F] text-white shadow-sm">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/8 px-3.5 py-2.5 sm:px-5 sm:py-3.5 dark:border-white/10">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FA2D48] to-[#D6002F] text-white shadow-sm">
               <Music2 className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
+            <div className="min-w-0">
+              <h2 className="truncate text-[14.5px] font-semibold tracking-tight text-neutral-900 sm:text-[16px] dark:text-neutral-100">
                 Soundtrack Library
               </h2>
-              <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+              <p className="hidden text-[11.5px] text-neutral-500 sm:block dark:text-neutral-400">
                 Curated waltzes, lo-fi, classical &amp; seamless BGM loops
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               data-music-off-btn="true"
@@ -720,100 +725,103 @@ export function MusicPickerModal({
                 setDraftTimeEdits(null);
                 onSelectTrack("none");
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[12px] ${
                 isMusicOff
                   ? "bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900"
                   : "border border-black/12 bg-white/80 text-neutral-700 hover:bg-black/6 dark:border-white/15 dark:bg-white/8 dark:text-neutral-200 dark:hover:bg-white/14"
               }`}
             >
               <VolumeX className="h-3.5 w-3.5" />
-              <span>{isMusicOff ? "Music Off" : "No Music"}</span>
+              <span className="sm:hidden">{isMusicOff ? "Off" : "Mute"}</span>
+              <span className="hidden sm:inline">{isMusicOff ? "Music Off" : "No Music"}</span>
             </button>
 
             <button
               type="button"
               onClick={handleClose}
-              className="rounded-full bg-black/6 px-3.5 py-1.5 text-[12px] font-semibold text-neutral-800 transition hover:bg-black/12 dark:bg-white/12 dark:text-neutral-100 dark:hover:bg-white/18"
+              className="rounded-full bg-black/6 px-3 py-1 text-[11.5px] font-semibold text-neutral-800 transition hover:bg-black/12 sm:px-3.5 sm:py-1.5 sm:text-[12px] dark:bg-white/12 dark:text-neutral-100 dark:hover:bg-white/18"
             >
               Done
             </button>
           </div>
         </div>
 
-        {/* Shared Volume + Sound Check + Hover/Tap Info Popover */}
-        <div className="relative border-b border-black/6 bg-black/[0.02] px-5 py-2.5 dark:border-white/8 dark:bg-white/[0.02]">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-[180px] flex-1 items-center gap-2.5">
-              <span className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300">
-                Volume
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={volumePct}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                aria-label="Master sound and SFX volume"
-                className="h-1.5 flex-1 cursor-pointer accent-[#FA2D48]"
-              />
-              <span className="w-8 text-right text-[11px] font-semibold tabular-nums text-neutral-500">
-                {volumePct}%
-              </span>
-            </div>
-
-            <div className="relative flex items-center gap-1.5">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={soundCheckEnabled}
-                data-sound-check-toggle="true"
-                onClick={handleToggleSoundCheck}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-                  soundCheckEnabled
-                    ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-300"
-                    : "border-black/10 bg-black/5 text-neutral-500 dark:border-white/15 dark:bg-white/10"
-                }`}
-              >
-                <Sparkles className="h-3 w-3" />
-                <span>Sound Check</span>
-                <span className="text-[10px] uppercase">
-                  {soundCheckEnabled ? "On" : "Off"}
+        {/* Shared Volume + Sound Check + Hover/Tap Info Popover (collapsible on compact phones) */}
+        {showFullAudioControls && (
+          <div className="relative shrink-0 border-b border-black/6 bg-black/[0.02] px-4 py-2 sm:px-5 sm:py-2.5 dark:border-white/8 dark:bg-white/[0.02]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex min-w-[160px] flex-1 items-center gap-2.5">
+                <span className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300">
+                  Volume
                 </span>
-              </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={volumePct}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  aria-label="Master sound and SFX volume"
+                  className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[#FA2D48]"
+                />
+                <span className="w-8 shrink-0 text-right text-[11px] font-semibold tabular-nums text-neutral-500">
+                  {volumePct}%
+                </span>
+              </div>
 
-              <button
-                type="button"
-                data-sound-check-info="true"
-                aria-label="What is Sound Check?"
-                aria-expanded={soundCheckInfoOpen}
-                onMouseEnter={() => setSoundCheckInfoOpen(true)}
-                onMouseLeave={() => setSoundCheckInfoOpen(false)}
-                onClick={() => setSoundCheckInfoOpen((v) => !v)}
-                className="flex h-6 w-6 items-center justify-center rounded-full border border-black/10 bg-white/80 text-neutral-500 transition hover:bg-white hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300"
-              >
-                <Info className="h-3.5 w-3.5" />
-              </button>
-
-              {soundCheckInfoOpen && (
-                <div
-                  data-sound-check-popover="true"
-                  className="absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-black/10 bg-white/95 p-3 text-[11.5px] leading-relaxed text-neutral-700 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-neutral-800/95 dark:text-neutral-200"
+              <div className="relative flex items-center gap-1.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={soundCheckEnabled}
+                  data-sound-check-toggle="true"
+                  onClick={handleToggleSoundCheck}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    soundCheckEnabled
+                      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-300"
+                      : "border-black/10 bg-black/5 text-neutral-500 dark:border-white/15 dark:bg-white/10"
+                  }`}
                 >
-                  <p className="font-semibold text-neutral-900 dark:text-white">
-                    Sound Check
-                  </p>
-                  <p className="mt-1 text-neutral-600 dark:text-neutral-300">
-                    Automatically balances playback loudness across tracks so quieter and
-                    louder songs play at the same comfortable volume without sudden jumps.
-                  </p>
-                </div>
-              )}
+                  <Sparkles className="h-3 w-3" />
+                  <span>Sound Check</span>
+                  <span className="text-[10px] uppercase">
+                    {soundCheckEnabled ? "On" : "Off"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-sound-check-info="true"
+                  aria-label="What is Sound Check?"
+                  aria-expanded={soundCheckInfoOpen}
+                  onMouseEnter={() => setSoundCheckInfoOpen(true)}
+                  onMouseLeave={() => setSoundCheckInfoOpen(false)}
+                  onClick={() => setSoundCheckInfoOpen((v) => !v)}
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-black/10 bg-white/80 text-neutral-500 transition hover:bg-white hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+
+                {soundCheckInfoOpen && (
+                  <div
+                    data-sound-check-popover="true"
+                    className="absolute right-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-32px)] rounded-2xl border border-black/10 bg-white/95 p-3 text-[11.5px] leading-relaxed text-neutral-700 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-neutral-800/95 dark:text-neutral-200"
+                  >
+                    <p className="font-semibold text-neutral-900 dark:text-white">
+                      Sound Check
+                    </p>
+                    <p className="mt-1 text-neutral-600 dark:text-neutral-300">
+                      Automatically balances playback loudness across tracks so quieter and
+                      louder songs play at the same comfortable volume without sudden jumps.
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Apple Segmented Tab Control */}
-        <div className="border-b border-black/6 px-5 py-2.5 dark:border-white/8">
+        <div className="shrink-0 border-b border-black/6 px-3.5 py-1.5 sm:px-5 sm:py-2.5 dark:border-white/8">
           <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/6 p-1 dark:bg-white/10">
             {[
               { id: "library" as const, label: "Library" },
@@ -825,9 +833,9 @@ export function MusicPickerModal({
                 type="button"
                 data-music-tab={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded-lg py-1.5 text-[12px] font-semibold transition ${
+                className={`rounded-lg py-1 text-[11.5px] font-semibold transition sm:py-1.5 sm:text-[12px] ${
                   activeTab === tab.id
-                    ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-800 dark:text-white"
                     : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-300"
                 }`}
               >
@@ -838,7 +846,7 @@ export function MusicPickerModal({
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-3.5">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3.5 py-2.5 sm:space-y-4 sm:px-5 sm:py-3.5">
           {activeTab === "library" && (
             <>
               {isMusicOff && (
@@ -848,7 +856,7 @@ export function MusicPickerModal({
               )}
 
               {/* Shelf Pills + Search */}
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="relative flex items-center">
                   <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-neutral-400" />
                   <input
@@ -856,18 +864,18 @@ export function MusicPickerModal({
                     value={librarySearch}
                     onChange={(e) => setLibrarySearch(e.target.value)}
                     placeholder="Search Ghibli, Debussy, Peanuts, Undertale, chill lofi…"
-                    className="w-full rounded-xl border border-black/10 bg-white py-2 pl-8 pr-3 text-[12.5px] text-neutral-900 placeholder:text-neutral-400 focus:border-[#FA2D48] focus:outline-none dark:border-white/15 dark:bg-white/8 dark:text-white"
+                    className="w-full rounded-xl border border-black/10 bg-white py-1.5 pl-8 pr-3 text-[16px] text-neutral-900 placeholder:text-neutral-400 focus:border-[#FA2D48] focus:outline-none sm:py-2 sm:text-[12.5px] dark:border-white/15 dark:bg-white/8 dark:text-white"
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
                   {LIBRARY_SHELVES.map((s) => (
                     <button
                       key={s.id}
                       type="button"
                       data-library-shelf={s.id}
                       onClick={() => setShelf(s.id)}
-                      className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition sm:px-3 ${
                         shelf === s.id && !librarySearch.trim()
                           ? "bg-[#FA2D48] text-white shadow-xs"
                           : "bg-black/6 text-neutral-700 hover:bg-black/10 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15"
@@ -1060,7 +1068,7 @@ export function MusicPickerModal({
                     onChange={(e) => setYtQuery(e.target.value)}
                     placeholder="Search any song, OST, anime piano, lo-fi…"
                     aria-label="Search YouTube music"
-                    className="w-full rounded-xl border border-black/10 bg-white py-2 pl-8 pr-3 text-[12.5px] text-neutral-900 placeholder:text-neutral-400 focus:border-[#FA2D48] focus:outline-none dark:border-white/15 dark:bg-white/8 dark:text-white"
+                    className="w-full rounded-xl border border-black/10 bg-white py-2 pl-8 pr-3 text-[16px] text-neutral-900 placeholder:text-neutral-400 focus:border-[#FA2D48] focus:outline-none sm:text-[12.5px] dark:border-white/15 dark:bg-white/8 dark:text-white"
                   />
                 </div>
                 <button
@@ -1181,7 +1189,7 @@ export function MusicPickerModal({
                     value={ytUrlInput}
                     onChange={(e) => setYtUrlInput(e.target.value)}
                     placeholder="https://www.youtube.com/watch?v=..."
-                    className="rounded-xl border border-black/10 bg-white px-3 py-1.5 text-[12px] text-neutral-900 focus:border-[#FA2D48] focus:outline-none dark:border-white/15 dark:bg-neutral-900 dark:text-white"
+                    className="rounded-xl border border-black/10 bg-white px-3 py-1.5 text-[16px] text-neutral-900 focus:border-[#FA2D48] focus:outline-none sm:text-[12px] dark:border-white/15 dark:bg-neutral-900 dark:text-white"
                   />
                   <div className="flex gap-2">
                     <input
@@ -1189,7 +1197,7 @@ export function MusicPickerModal({
                       value={ytTitleInput}
                       onChange={(e) => setYtTitleInput(e.target.value)}
                       placeholder="Display label (optional)"
-                      className="flex-1 rounded-xl border border-black/10 bg-white px-3 py-1.5 text-[12px] text-neutral-900 focus:border-[#FA2D48] focus:outline-none dark:border-white/15 dark:bg-neutral-900 dark:text-white"
+                      className="flex-1 rounded-xl border border-black/10 bg-white px-3 py-1.5 text-[16px] text-neutral-900 focus:border-[#FA2D48] focus:outline-none sm:text-[12px] dark:border-white/15 dark:bg-neutral-900 dark:text-white"
                     />
                     <button
                       type="button"
@@ -1310,15 +1318,15 @@ export function MusicPickerModal({
           )}
         </div>
 
-        {/* Sticky Now Playing + Start / End / Smart BGM Loop Studio */}
+        {/* Sticky Now Playing + Expandable Audio & Loop Studio */}
         {isSelectedTrackAudio && (
           <div
             data-playback-studio="true"
-            className="border-t border-black/10 bg-white/95 px-5 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.06)] dark:border-white/12 dark:bg-[#1f1f23]/95"
+            className="shrink-0 border-t border-black/10 bg-white/95 px-3.5 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.06)] sm:px-5 sm:py-3 dark:border-white/12 dark:bg-[#1f1f23]/95"
           >
-            {/* Track + Live Playhead + Loop Mode Switch */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {/* Track + Live Playhead + Mobile Audio/Loop Toggle */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleTogglePlayTrack(activeDefinition, false)}
@@ -1349,11 +1357,28 @@ export function MusicPickerModal({
                 </div>
               </div>
 
-              {/* Loop Mode Segmented Pill */}
+              {vp.isCompactWidth && (
+                <button
+                  type="button"
+                  data-mobile-audio-controls-toggle="true"
+                  aria-expanded={mobileControlsOpen}
+                  onClick={() => setMobileControlsOpen((o) => !o)}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    mobileControlsOpen
+                      ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
+                      : "bg-black/6 text-neutral-700 hover:bg-black/12 dark:bg-white/10 dark:text-neutral-200"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  <span>{mobileControlsOpen ? "Hide" : "Audio & Loop"}</span>
+                </button>
+              )}
+
+              {/* Loop Mode Segmented Pill (inline on sm+) */}
               <div
                 role="group"
                 aria-label="Loop mode"
-                className="inline-flex rounded-full bg-black/6 p-0.5 text-[10.5px] font-semibold dark:bg-white/10"
+                className="hidden rounded-full bg-black/6 p-0.5 text-[10.5px] font-semibold sm:inline-flex dark:bg-white/10"
               >
                 {(
                   [
@@ -1410,167 +1435,233 @@ export function MusicPickerModal({
               </div>
             </div>
 
-            {/* Interactive Timeline Scrubber showing Start -> End & Smart Loop Marker */}
-            <div
-              ref={scrubberRef}
-              onPointerDown={(e) => {
-                const rect = scrubberRef.current?.getBoundingClientRect();
-                if (!rect) return;
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                const target = Math.floor(ratio * knownDur);
-                if (selectedPlaying) {
-                  seekMusicTo(target);
-                } else {
-                  const next = { ...effectivePlayback, startSec: target };
-                  setDraftTimeEdits(null);
-                  updateActivePlayback(next, false);
-                  startMusicTrack(selectedTrackId, null, customYoutube, next);
-                }
-              }}
-              title="Click timeline to scrub & preview"
-              className="relative my-2.5 h-2.5 w-full cursor-pointer rounded-full bg-black/10 dark:bg-white/12"
-            >
-              {/* Active Start -> End Clip Region */}
-              <div
-                className="pointer-events-none absolute inset-y-0 rounded-full bg-[#FA2D48]/30"
-                style={{
-                  left: `${startPct}%`,
-                  width: `${Math.max(2, endPct - startPct)}%`,
-                }}
-              />
-              {/* Smart BGM Loop Return Marker */}
-              {effectivePlayback.loopMode === "bgm" && (
-                <div
-                  className="pointer-events-none absolute top-1/2 h-3.5 w-1 -translate-y-1/2 rounded-full bg-amber-500 shadow"
-                  style={{ left: `${loopPct}%` }}
-                  title={`Smart loop returns to ${loopReturnText}`}
-                />
-              )}
-              {/* Current Playhead */}
-              <div
-                className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#FA2D48] shadow"
-                style={{ left: `${playheadPct}%` }}
-              />
-            </div>
-
-            {/* Start / End / Smart Loop Return Timestamp Inputs + 1-Tap "Here" Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-1 rounded-xl border border-black/10 bg-black/[0.03] px-2 py-1 dark:border-white/12 dark:bg-white/6">
-                  <span className="font-medium text-neutral-500">Start</span>
-                  <input
-                    type="text"
-                    aria-label="Start time"
-                    value={startText}
-                    onChange={(e) =>
-                      setDraftTimeEdits({
-                        trackKey: currentTrackKey,
-                        start: e.target.value,
-                        end: endText,
-                        loopReturn: loopReturnText,
-                      })
-                    }
-                    onBlur={() => applyTimeFields()}
-                    onKeyDown={(e) => e.key === "Enter" && applyTimeFields()}
-                    className="w-11 bg-transparent text-center font-mono text-[11px] font-semibold text-neutral-900 focus:outline-none dark:text-white"
-                  />
-                  {selectedPlaying && (
-                    <button
-                      type="button"
-                      onClick={() => applyTimeFields(formatSec(playheadSec), endText, loopReturnText)}
-                      className="rounded-md bg-black/8 px-1.5 py-0.5 text-[9.5px] font-semibold text-neutral-700 hover:bg-black/15 dark:bg-white/12 dark:text-neutral-200"
-                    >
-                      Here
-                    </button>
-                  )}
-                </div>
-
-                <div className="inline-flex items-center gap-1 rounded-xl border border-black/10 bg-black/[0.03] px-2 py-1 dark:border-white/12 dark:bg-white/6">
-                  <span className="font-medium text-neutral-500">End</span>
-                  <input
-                    type="text"
-                    aria-label="End time"
-                    placeholder="Full"
-                    value={endText}
-                    onChange={(e) =>
-                      setDraftTimeEdits({
-                        trackKey: currentTrackKey,
-                        start: startText,
-                        end: e.target.value,
-                        loopReturn: loopReturnText,
-                      })
-                    }
-                    onBlur={() => applyTimeFields()}
-                    onKeyDown={(e) => e.key === "Enter" && applyTimeFields()}
-                    className="w-11 bg-transparent text-center font-mono text-[11px] font-semibold text-neutral-900 placeholder:text-neutral-400 focus:outline-none dark:text-white"
-                  />
-                  {selectedPlaying && (
-                    <button
-                      type="button"
-                      onClick={() => applyTimeFields(startText, formatSec(playheadSec), loopReturnText)}
-                      className="rounded-md bg-black/8 px-1.5 py-0.5 text-[9.5px] font-semibold text-neutral-700 hover:bg-black/15 dark:bg-white/12 dark:text-neutral-200"
-                    >
-                      Here
-                    </button>
-                  )}
-                  {endText && (
-                    <button
-                      type="button"
-                      onClick={() => applyTimeFields(startText, "", loopReturnText)}
-                      className="rounded-md px-1 text-[9.5px] text-neutral-400 hover:text-neutral-700"
-                      title="Use full track"
-                    >
-                      Full
-                    </button>
-                  )}
-                </div>
-
-                {effectivePlayback.loopMode === "bgm" && (
-                  <div className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/8 px-2 py-1 dark:border-amber-400/30 dark:bg-amber-400/12">
-                    <span className="font-medium text-amber-800 dark:text-amber-300">
-                      Loop Back
-                    </span>
-                    <input
-                      type="text"
-                      aria-label="Smart BGM loop return time"
-                      value={loopReturnText}
-                      onChange={(e) =>
-                        setDraftTimeEdits({
-                          trackKey: currentTrackKey,
-                          start: startText,
-                          end: endText,
-                          loopReturn: e.target.value,
-                        })
-                      }
-                      onBlur={() => applyTimeFields()}
-                      onKeyDown={(e) => e.key === "Enter" && applyTimeFields()}
-                      className="w-11 bg-transparent text-center font-mono text-[11px] font-semibold text-amber-900 focus:outline-none dark:text-amber-200"
-                    />
-                    {selectedPlaying && (
-                      <button
-                        type="button"
-                        onClick={() => applyTimeFields(startText, endText, formatSec(playheadSec))}
-                        className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-900 hover:bg-amber-500/30 dark:text-amber-200"
-                      >
-                        Here
-                      </button>
-                    )}
+            {showFullAudioControls && (
+              <>
+                {/* Loop Mode Segmented Pill (shown when expanded on compact mobile) */}
+                {vp.isCompactWidth && (
+                  <div
+                    role="group"
+                    aria-label="Loop mode"
+                    className="mt-2 inline-flex rounded-full bg-black/6 p-0.5 text-[10.5px] font-semibold dark:bg-white/10"
+                  >
+                    {(
+                      [
+                        { id: "bgm" as const, label: "Smart BGM", icon: Sparkles },
+                        { id: "loop" as const, label: "Loop", icon: Repeat },
+                        { id: "once" as const, label: "Play Once", icon: Square },
+                      ] satisfies Array<{ id: MusicLoopMode; label: string; icon: React.ElementType }>
+                    ).map((mode) => {
+                      const Icon = mode.icon;
+                      const active = effectivePlayback.loopMode === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          data-loop-mode={mode.id}
+                          aria-pressed={active}
+                          onClick={() => {
+                            const fallbackEnd =
+                              mode.id === "bgm" &&
+                              effectivePlayback.endSec === undefined &&
+                              knownDur > 10
+                                ? Math.max(
+                                    (effectivePlayback.startSec ?? 0) + 4,
+                                    knownDur - Math.min(4, Math.max(2, Math.round(knownDur * 0.018))),
+                                  )
+                                : effectivePlayback.endSec;
+                            const next: MusicPlaybackSettings = {
+                              ...effectivePlayback,
+                              ...(fallbackEnd !== undefined ? { endSec: fallbackEnd } : {}),
+                              loopMode: mode.id,
+                              ...(mode.id === "bgm" && effectivePlayback.loopStartSec === undefined
+                                ? { loopStartSec: effectivePlayback.startSec ?? 3 }
+                                : {}),
+                            };
+                            setDraftTimeEdits(null);
+                            updateActivePlayback(next, true);
+                            if (mode.id === "bgm") {
+                              void runSmartBgmAnalysis(selectedTrackId, customYoutube, next, true);
+                            } else {
+                              setBgmAnalysisStatus(null);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-1 transition ${
+                            active
+                              ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-800 dark:text-white"
+                              : "text-neutral-600 dark:text-neutral-300"
+                          }`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          <span>{mode.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-              </div>
 
-              <span className="text-[10.5px] text-neutral-500 dark:text-neutral-400">
-                {effectivePlayback.loopMode === "bgm"
-                  ? bgmAnalysisStatus?.trackKey === currentTrackKey && bgmAnalysisStatus.loading
-                    ? "Analyzing track structure for Smart BGM…"
-                    : bgmAnalysisStatus?.trackKey === currentTrackKey && bgmAnalysisStatus.reason
-                      ? `Smart BGM · ${bgmAnalysisStatus.reason}`
-                      : "Plays intro once, trims silence & loops smoothly like game BGM."
-                  : effectivePlayback.loopMode === "loop"
-                    ? "Repeats cleanly between Start and End."
-                    : "Plays through once and gently fades out."}
-              </span>
-            </div>
+                {/* Interactive Timeline Scrubber showing Start -> End & Smart Loop Marker */}
+                <div
+                  ref={scrubberRef}
+                  onPointerDown={(e) => {
+                    const rect = scrubberRef.current?.getBoundingClientRect();
+                    if (!rect) return;
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    const target = Math.floor(ratio * knownDur);
+                    if (selectedPlaying) {
+                      seekMusicTo(target);
+                    } else {
+                      const next = { ...effectivePlayback, startSec: target };
+                      setDraftTimeEdits(null);
+                      updateActivePlayback(next, false);
+                      startMusicTrack(selectedTrackId, null, customYoutube, next);
+                    }
+                  }}
+                  title="Click timeline to scrub & preview"
+                  className="relative my-2.5 h-2.5 w-full cursor-pointer rounded-full bg-black/10 dark:bg-white/12"
+                >
+                  {/* Active Start -> End Clip Region */}
+                  <div
+                    className="pointer-events-none absolute inset-y-0 rounded-full bg-[#FA2D48]/30"
+                    style={{
+                      left: `${startPct}%`,
+                      width: `${Math.max(2, endPct - startPct)}%`,
+                    }}
+                  />
+                  {/* Smart BGM Loop Return Marker */}
+                  {effectivePlayback.loopMode === "bgm" && (
+                    <div
+                      className="pointer-events-none absolute top-1/2 h-3.5 w-1 -translate-y-1/2 rounded-full bg-amber-500 shadow"
+                      style={{ left: `${loopPct}%` }}
+                      title={`Smart loop returns to ${loopReturnText}`}
+                    />
+                  )}
+                  {/* Current Playhead */}
+                  <div
+                    className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#FA2D48] shadow"
+                    style={{ left: `${playheadPct}%` }}
+                  />
+                </div>
+
+                {/* Start / End / Smart Loop Return Timestamp Inputs + 1-Tap "Here" Buttons */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-black/10 bg-black/[0.03] px-2 py-1 dark:border-white/12 dark:bg-white/6">
+                      <span className="font-medium text-neutral-500">Start</span>
+                      <input
+                        type="text"
+                        aria-label="Start time"
+                        value={startText}
+                        onChange={(e) =>
+                          setDraftTimeEdits({
+                            trackKey: currentTrackKey,
+                            start: e.target.value,
+                            end: endText,
+                            loopReturn: loopReturnText,
+                          })
+                        }
+                        onBlur={() => applyTimeFields()}
+                        onKeyDown={(e) => e.key === "Enter" && applyTimeFields()}
+                        className="w-14 bg-transparent text-center font-mono text-[16px] font-semibold text-neutral-900 focus:outline-none sm:w-11 sm:text-[11px] dark:text-white"
+                      />
+                      {selectedPlaying && (
+                        <button
+                          type="button"
+                          onClick={() => applyTimeFields(formatSec(playheadSec), endText, loopReturnText)}
+                          className="rounded-md bg-black/8 px-1.5 py-0.5 text-[9.5px] font-semibold text-neutral-700 hover:bg-black/15 dark:bg-white/12 dark:text-neutral-200"
+                        >
+                          Here
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-black/10 bg-black/[0.03] px-2 py-1 dark:border-white/12 dark:bg-white/6">
+                      <span className="font-medium text-neutral-500">End</span>
+                      <input
+                        type="text"
+                        aria-label="End time"
+                        placeholder="Full"
+                        value={endText}
+                        onChange={(e) =>
+                          setDraftTimeEdits({
+                            trackKey: currentTrackKey,
+                            start: startText,
+                            end: e.target.value,
+                            loopReturn: loopReturnText,
+                          })
+                        }
+                        onBlur={() => applyTimeFields()}
+                        onKeyDown={(e) => e.key === "Enter" && applyTimeFields()}
+                        className="w-14 bg-transparent text-center font-mono text-[16px] font-semibold text-neutral-900 placeholder:text-neutral-400 focus:outline-none sm:w-11 sm:text-[11px] dark:text-white"
+                      />
+                      {selectedPlaying && (
+                        <button
+                          type="button"
+                          onClick={() => applyTimeFields(startText, formatSec(playheadSec), loopReturnText)}
+                          className="rounded-md bg-black/8 px-1.5 py-0.5 text-[9.5px] font-semibold text-neutral-700 hover:bg-black/15 dark:bg-white/12 dark:text-neutral-200"
+                        >
+                          Here
+                        </button>
+                      )}
+                      {endText && (
+                        <button
+                          type="button"
+                          onClick={() => applyTimeFields(startText, "", loopReturnText)}
+                          className="rounded-md px-1 text-[9.5px] text-neutral-400 hover:text-neutral-700"
+                          title="Use full track"
+                        >
+                          Full
+                        </button>
+                      )}
+                    </div>
+
+                    {effectivePlayback.loopMode === "bgm" && (
+                      <div className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/8 px-2 py-1 dark:border-amber-400/30 dark:bg-amber-400/12">
+                        <span className="font-medium text-amber-800 dark:text-amber-300">
+                          Loop Back
+                        </span>
+                        <input
+                          type="text"
+                          aria-label="Smart BGM loop return time"
+                          value={loopReturnText}
+                          onChange={(e) =>
+                            setDraftTimeEdits({
+                              trackKey: currentTrackKey,
+                              start: startText,
+                              end: endText,
+                              loopReturn: e.target.value,
+                            })
+                          }
+                          onBlur={() => applyTimeFields()}
+                          onKeyDown={(e) => e.key === "Enter" && applyTimeFields()}
+                          className="w-14 bg-transparent text-center font-mono text-[16px] font-semibold text-amber-900 focus:outline-none sm:w-11 sm:text-[11px] dark:text-amber-200"
+                        />
+                        {selectedPlaying && (
+                          <button
+                            type="button"
+                            onClick={() => applyTimeFields(startText, endText, formatSec(playheadSec))}
+                            className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-900 hover:bg-amber-500/30 dark:text-amber-200"
+                          >
+                            Here
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <span className="text-[10.5px] text-neutral-500 dark:text-neutral-400">
+                    {effectivePlayback.loopMode === "bgm"
+                      ? bgmAnalysisStatus?.trackKey === currentTrackKey && bgmAnalysisStatus.loading
+                        ? "Analyzing track structure for Smart BGM…"
+                        : bgmAnalysisStatus?.trackKey === currentTrackKey && bgmAnalysisStatus.reason
+                          ? `Smart BGM · ${bgmAnalysisStatus.reason}`
+                          : "Plays intro once, trims silence & loops smoothly like game BGM."
+                      : effectivePlayback.loopMode === "loop"
+                        ? "Repeats cleanly between Start and End."
+                        : "Plays through once and gently fades out."}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

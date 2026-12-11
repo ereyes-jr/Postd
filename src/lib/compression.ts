@@ -61,7 +61,8 @@ type CompactSticker = [
   number,
   number,
   (number | null)?,
-  string?,
+  (string | null)?,
+  number?,
 ];
 
 const SURFACE_TO_CODE: Record<StickerSurface, "f" | "l" | "r" | "b"> = {
@@ -279,11 +280,21 @@ export function encodeCardToHash(payload: CardPayload): string {
               Math.round(s.rotation),
             ];
             const remoteUrl = s.imageUrl?.startsWith("https://") ? s.imageUrl : undefined;
+            const flipMask = (s.flipX ? 1 : 0) | (s.flipY ? 2 : 0);
             if (typeof s.pokemonId === "number") {
               entry.push(s.pokemonId);
-              if (remoteUrl) entry.push(remoteUrl);
+              if (remoteUrl) {
+                entry.push(remoteUrl);
+              } else if (flipMask) {
+                entry.push(null);
+              }
             } else if (remoteUrl) {
               entry.push(null, remoteUrl);
+            } else if (flipMask) {
+              entry.push(null, null);
+            }
+            if (flipMask) {
+              entry.push(flipMask);
             }
             return entry;
           })
@@ -393,6 +404,7 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
               return null;
             }
             const surface = CODE_TO_SURFACE[String(item[1])] ?? "front";
+            const flipMask = typeof item[8] === "number" ? item[8] : 0;
             return {
               id: `st-${idx}`,
               stickerId: item[0],
@@ -401,6 +413,8 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
               y: Number(item[3]) || 290,
               scale: Math.max(0.4, Math.min(2.4, (Number(item[4]) || 100) / 100)),
               rotation: Number(item[5]) || 0,
+              ...(flipMask & 1 ? { flipX: true } : {}),
+              ...(flipMask & 2 ? { flipY: true } : {}),
               ...(typeof item[6] === "number" ? { pokemonId: item[6] } : {}),
               ...(typeof item[7] === "string" && item[7].startsWith("https://")
                 ? { imageUrl: item[7] }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import Link from "next/link";
 import {
   BookOpen,
+  ChevronDown,
   Cookie,
   Download,
   Hand,
@@ -16,6 +17,7 @@ import {
   Play,
   QrCode,
   RectangleVertical,
+  RefreshCw,
   RotateCcw,
   Rows3,
   ShieldCheck,
@@ -32,10 +34,13 @@ import {
   type GiftCardInsert,
 } from "@/lib/cardState";
 import type { SaveConsentState } from "@/lib/workspaceStorage";
+import { OFF_SYNC_STATUS, type DraftSyncStatus } from "@/lib/draftSync";
 import { COVER_IMAGE_GUIDELINES, inspectCoverImageFile } from "@/lib/imageUpload";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useViewportProfile } from "@/lib/useViewportProfile";
 import type { CardTheme } from "@/themes/types";
 import type { GuideStyle } from "./PencilCanvas";
+import { getSyncStatusSummary, SyncStatusPill } from "./SyncStatusPill";
 
 const GUIDE_LABELS: Record<GuideStyle, string> = {
   lined: "Ruled",
@@ -51,6 +56,8 @@ interface StudioTopBarProps {
   viewerHref: string;
   viewMode: ComposeViewOption;
   onChangeViewMode: (view: ComposeViewOption) => void;
+  insideZoom?: "spread" | "left" | "right";
+  onChangeInsideZoom?: (mode: "spread" | "left" | "right") => void;
   themes: CardTheme[];
   selectedThemeId: string;
   onSelectTheme: (themeId: string) => void;
@@ -59,6 +66,9 @@ interface StudioTopBarProps {
   guideStyle: GuideStyle;
   onCycleGuideStyle: () => void;
   isSynced?: boolean;
+  syncStatus?: DraftSyncStatus;
+  onSyncNow?: () => void;
+  onStopSync?: () => void;
   elevateForTip?: boolean;
   guidedTipsEnabled?: boolean;
   onToggleGuidedTips?: () => void;
@@ -68,6 +78,7 @@ interface StudioTopBarProps {
   onExportBackup?: () => void;
   onOpenCover: () => void;
   onOpenQr: () => void;
+  onMenuOpenChange?: (open: boolean) => void;
 }
 
 export function StudioTopBar({
@@ -75,6 +86,8 @@ export function StudioTopBar({
   viewerHref,
   viewMode,
   onChangeViewMode,
+  insideZoom = "spread",
+  onChangeInsideZoom,
   themes,
   selectedThemeId,
   onSelectTheme,
@@ -83,6 +96,9 @@ export function StudioTopBar({
   guideStyle,
   onCycleGuideStyle,
   isSynced = false,
+  syncStatus,
+  onSyncNow,
+  onStopSync,
   elevateForTip = false,
   guidedTipsEnabled = true,
   onToggleGuidedTips,
@@ -92,59 +108,184 @@ export function StudioTopBar({
   onExportBackup,
   onOpenCover,
   onOpenQr,
+  onMenuOpenChange,
 }: StudioTopBarProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [stepsMenuOpen, setStepsMenuOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const stepsMenuRef = useRef<HTMLDivElement>(null);
+  const vp = useViewportProfile();
   const publicThemes = themes.filter((t) => !t.isPrivate);
   const privateThemes = themes.filter((t) => t.isPrivate);
+  const resolvedSyncStatus: DraftSyncStatus =
+    syncStatus ??
+    (isSynced ? { state: "synced", pollIntervalMs: 1500, lastSyncedAt: null } : OFF_SYNC_STATUS);
+  const liveSynced = resolvedSyncStatus.state !== "off";
 
   useEscapeKey(toolsOpen, () => setToolsOpen(false));
+  useEscapeKey(stepsMenuOpen, () => setStepsMenuOpen(false));
 
   useEffect(() => {
-    if (!toolsOpen) return;
+    onMenuOpenChange?.(toolsOpen || stepsMenuOpen);
+  }, [toolsOpen, stepsMenuOpen, onMenuOpenChange]);
+
+  useEffect(() => {
+    if (!toolsOpen && !stepsMenuOpen) return;
     const onPointerDown = (ev: PointerEvent) => {
-      if (
-        toolsMenuRef.current &&
-        !toolsMenuRef.current.contains(ev.target as Node)
-      ) {
+      const target = ev.target as Node;
+      if (toolsOpen && toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
         setToolsOpen(false);
+      }
+      if (stepsMenuOpen && stepsMenuRef.current && !stepsMenuRef.current.contains(target)) {
+        setStepsMenuOpen(false);
       }
     };
     window.addEventListener("pointerdown", onPointerDown);
     return () => window.removeEventListener("pointerdown", onPointerDown);
-  }, [toolsOpen]);
+  }, [toolsOpen, stepsMenuOpen]);
+
+  const composeSteps = [
+    { id: "envelope", step: 1, label: "Envelope", icon: Mail },
+    { id: "cover", step: 2, label: "Cover", icon: RectangleVertical },
+    { id: "spread", step: 3, label: "Inside", icon: BookOpen },
+    { id: "extras", step: 4, label: "Extras", icon: Sparkles },
+  ] as const;
+  const activeStep = composeSteps.find((s) => s.id === viewMode) ?? composeSteps[0];
+  const ActiveStepIcon = activeStep.icon;
 
   return (
     <header
       className={`${
-        elevateForTip ? "z-50" : "z-30"
-      } flex w-full max-w-[920px] select-none flex-wrap items-center justify-center gap-2 px-3 pt-2.5`}
+        elevateForTip || stepsMenuOpen || toolsOpen ? "z-50" : "z-40"
+      } flex w-full max-w-[920px] shrink-0 select-none items-center justify-between gap-1.5 px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:justify-center sm:gap-2 sm:px-3 sm:pt-2.5`}
     >
-      {/* 1. Gallery Home (zero back arrows) */}
+      {/* 1. Gallery Home (compact circular icon on mobile, pill on sm+) */}
       <Link
         href={homeHref}
         data-my-cards-link="true"
+        aria-label="My Cards"
         title="My Cards"
-        className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/78 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-sm backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-neutral-900/78 dark:text-neutral-100"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/78 text-xs font-semibold text-neutral-800 shadow-sm backdrop-blur-xl transition hover:bg-white sm:h-auto sm:w-auto sm:px-3 sm:py-1.5 dark:border-white/15 dark:bg-neutral-900/78 dark:text-neutral-100"
       >
         <LayoutGrid className="h-3.5 w-3.5" />
-        <span>My Cards</span>
+        <span className="hidden sm:inline">My Cards</span>
       </Link>
 
-      {/* 2. Guided Step Switcher: 1 Envelope · 2 Cover · 3 Inside · 4 Extras */}
+      {/* 2a. Compact Single-Pill Step Switcher (< sm) */}
+      <div ref={stepsMenuRef} className="relative flex justify-center sm:hidden">
+        <button
+          type="button"
+          data-mobile-step-trigger="true"
+          aria-expanded={stepsMenuOpen}
+          aria-haspopup="menu"
+          onClick={() => setStepsMenuOpen((o) => !o)}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/25 bg-white/84 px-2.5 text-[11.5px] font-semibold text-neutral-800 shadow-sm backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-neutral-900/84 dark:text-neutral-100"
+        >
+          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-neutral-900 text-[9.5px] font-bold text-white dark:bg-white dark:text-neutral-900">
+            {activeStep.step}
+          </span>
+          <ActiveStepIcon className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+          <span>{activeStep.label}</span>
+          <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
+            {activeStep.step}/4
+          </span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 opacity-70 transition-transform ${
+              stepsMenuOpen ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+
+        {stepsMenuOpen && (
+          <div
+            data-mobile-step-menu="true"
+            role="menu"
+            aria-label="Card creation steps"
+            className="absolute left-1/2 top-full z-50 mt-1.5 w-48 max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-2xl border border-black/10 bg-white/95 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
+          >
+            {composeSteps.map((item) => {
+              const Icon = item.icon;
+              const active = viewMode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  data-compose-view={item.id}
+                  onClick={() => {
+                    onChangeViewMode(item.id);
+                    setStepsMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    active
+                      ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
+                      : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
+                  }`}
+                >
+                  <span
+                    className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                      active
+                        ? "bg-white/20 text-white dark:bg-neutral-900/18 dark:text-neutral-900"
+                        : "bg-black/8 text-neutral-700 dark:bg-white/14 dark:text-neutral-200"
+                    }`}
+                  >
+                    {item.step}
+                  </span>
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+
+            {viewMode === "spread" && onChangeInsideZoom && (
+              <>
+                <div className="my-1.5 border-t border-black/8 dark:border-white/10" />
+                <div className="px-1.5 pb-1">
+                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Page View
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/6 p-0.5 dark:bg-white/10">
+                    {(
+                      [
+                        { id: "spread", label: "Spread" },
+                        { id: "left", label: "Left" },
+                        { id: "right", label: "Right" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-mobile-page-view={opt.id}
+                        aria-pressed={insideZoom === opt.id}
+                        onClick={() => {
+                          onChangeInsideZoom(opt.id);
+                          setStepsMenuOpen(false);
+                        }}
+                        className={`rounded-lg py-1 text-[10.5px] font-semibold transition ${
+                          insideZoom === opt.id
+                            ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-800 dark:text-white"
+                            : "text-neutral-600 dark:text-neutral-300"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 2b. Full Guided Step Switcher (sm+) */}
       <nav
         aria-label="Card creation steps"
         data-compose-views="true"
-        className="inline-flex flex-wrap items-center justify-center gap-0.5 rounded-full border border-white/25 bg-white/78 p-1 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/78"
+        className="hidden max-w-full flex-wrap items-center justify-center gap-0.5 rounded-full border border-white/25 bg-white/78 p-1 shadow-sm backdrop-blur-xl sm:inline-flex dark:border-white/15 dark:bg-neutral-900/78"
       >
-        {(
-          [
-            { id: "envelope", step: 1, label: "Envelope", icon: Mail },
-            { id: "cover", step: 2, label: "Cover", icon: RectangleVertical },
-            { id: "spread", step: 3, label: "Inside", icon: BookOpen },
-            { id: "extras", step: 4, label: "Extras", icon: Sparkles },
-          ] as const
-        ).map((item) => {
+        {composeSteps.map((item) => {
           const Icon = item.icon;
           const active = viewMode === item.id;
           return (
@@ -154,7 +295,7 @@ export function StudioTopBar({
               data-compose-view={item.id}
               aria-current={active ? "step" : undefined}
               onClick={() => onChangeViewMode(item.id)}
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition sm:px-2.5 ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
                 active
                   ? "bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900"
                   : "text-neutral-700 hover:bg-black/6 dark:text-neutral-200 dark:hover:bg-white/10"
@@ -170,38 +311,44 @@ export function StudioTopBar({
               >
                 {item.step}
               </span>
-              <Icon className="hidden h-3.5 w-3.5 sm:inline" aria-hidden="true" />
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{item.label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* 3. Secondary Studio Tools Menu */}
-      <div ref={toolsMenuRef} className="relative">
-        <button
-          type="button"
-          data-studio-tools-btn="true"
-          aria-label="More studio tools"
-          aria-expanded={toolsOpen}
-          onClick={() => setToolsOpen((o) => !o)}
-          className={`relative flex h-8 w-8 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
-            toolsOpen
-              ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-              : "border-white/25 bg-white/78 text-neutral-700 hover:bg-white dark:border-white/15 dark:bg-neutral-900/78 dark:text-neutral-200"
-          }`}
-        >
-          <MoreHorizontal className="h-4 w-4" />
-          {isSynced && (
-            <span
-              aria-label="Live sync active"
-              className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-500"
-            />
-          )}
-        </button>
+      {/* 3 & 4. Sync Pill + Secondary Studio Tools Menu + Interactive 3D Preview */}
+      <div className="flex shrink-0 items-center gap-1.5 sm:contents">
+        <SyncStatusPill
+          status={resolvedSyncStatus}
+          onClick={onOpenQr}
+          compactOnMobile
+        />
+        <div ref={toolsMenuRef} className="relative">
+          <button
+            type="button"
+            data-studio-tools-btn="true"
+            aria-label="More studio tools"
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen((o) => !o)}
+            className={`relative flex h-8 w-8 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
+              toolsOpen
+                ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                : "border-white/25 bg-white/78 text-neutral-700 hover:bg-white dark:border-white/15 dark:bg-neutral-900/78 dark:text-neutral-200"
+            }`}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+            {!syncStatus && isSynced && (
+              <span
+                aria-label="Live sync active"
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-500"
+              />
+            )}
+          </button>
 
-        {toolsOpen && (
-          <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-black/10 bg-white/95 p-2 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95">
+          {toolsOpen && (
+            <div className="absolute right-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-black/10 bg-white/95 p-2 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95">
             <div className="px-2 py-1.5">
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                 Card Theme
@@ -213,7 +360,7 @@ export function StudioTopBar({
                   onSelectTheme(e.target.value);
                   setToolsOpen(false);
                 }}
-                className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+                className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-[16px] font-medium text-neutral-800 focus:outline-none sm:text-xs dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
               >
                 <optgroup label="Public Themes">
                   {publicThemes.map((t) => (
@@ -235,6 +382,44 @@ export function StudioTopBar({
             </div>
 
             <div className="my-1 border-t border-black/8 dark:border-white/10" />
+
+            {viewMode === "spread" && onChangeInsideZoom && (
+              <>
+                <div className="px-2 py-1.5">
+                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Page View
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/6 p-0.5 dark:bg-white/10">
+                    {(
+                      [
+                        { id: "spread", label: "Spread" },
+                        { id: "left", label: "Left" },
+                        { id: "right", label: "Right" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-top-page-view={opt.id}
+                        aria-pressed={insideZoom === opt.id}
+                        onClick={() => {
+                          onChangeInsideZoom(opt.id);
+                          setToolsOpen(false);
+                        }}
+                        className={`rounded-lg py-1 text-[11px] font-semibold transition ${
+                          insideZoom === opt.id
+                            ? "bg-white text-neutral-900 shadow-xs dark:bg-neutral-800 dark:text-white"
+                            : "text-neutral-600 dark:text-neutral-300"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="my-1 border-t border-black/8 dark:border-white/10" />
+              </>
+            )}
 
             {viewMode === "cover" && (
               <button
@@ -289,25 +474,78 @@ export function StudioTopBar({
               </>
             )}
 
-            <button
-              type="button"
-              data-open-qr="true"
-              onClick={() => {
-                setToolsOpen(false);
-                onOpenQr();
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
-            >
-              <span className="inline-flex items-center gap-2">
-                <QrCode className="h-3.5 w-3.5 text-neutral-500" />
-                <span>Pair iPhone / iPad</span>
-              </span>
-              {isSynced && (
-                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  Synced
+            {(!vp.isCompactWidth || !vp.isTouch || liveSynced) && (
+              <button
+                type="button"
+                data-open-qr="true"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenQr();
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-black/6 dark:text-neutral-100 dark:hover:bg-white/10"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <QrCode className="h-3.5 w-3.5 text-neutral-500" />
+                  <span>
+                    {vp.isCompactWidth && vp.isTouch && liveSynced
+                      ? "Paired to Desktop"
+                      : "Pair iPhone / iPad"}
+                  </span>
                 </span>
-              )}
-            </button>
+                {liveSynced && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      resolvedSyncStatus.state === "error"
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        : resolvedSyncStatus.state === "syncing"
+                          ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    }`}
+                  >
+                    {resolvedSyncStatus.state === "syncing"
+                      ? "Syncing…"
+                      : resolvedSyncStatus.state === "idle"
+                        ? "Standby"
+                        : resolvedSyncStatus.state === "error"
+                          ? "Retrying"
+                          : "Synced"}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {liveSynced && (onSyncNow || onStopSync) && (
+              <div className="flex items-center gap-1 px-1 pb-1">
+                {onSyncNow && (
+                  <button
+                    type="button"
+                    data-sync-now-menu="true"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      onSyncNow();
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-black/[0.04] px-2 py-1 text-[11px] font-medium text-neutral-700 hover:bg-black/[0.08] dark:bg-white/[0.06] dark:text-neutral-200 dark:hover:bg-white/[0.12]"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Sync Now</span>
+                  </button>
+                )}
+                {onStopSync && (
+                  <button
+                    type="button"
+                    data-stop-sync-menu="true"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      onStopSync();
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-500/18 dark:text-rose-300"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Stop Sync</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {onToggleGuidedTips && (
               <button
@@ -387,15 +625,16 @@ export function StudioTopBar({
         )}
       </div>
 
-      {/* 4. Interactive 3D Preview */}
-      <Link
-        href={viewerHref}
-        data-view-card-link="true"
-        className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
-      >
-        <Play className="h-3 w-3 fill-current" />
-        <span>Preview</span>
-      </Link>
+        {/* 4. Interactive 3D Preview */}
+        <Link
+          href={viewerHref}
+          data-view-card-link="true"
+          className="inline-flex h-8 items-center gap-1 rounded-full bg-neutral-900 px-2.5 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-neutral-800 sm:h-auto sm:gap-1.5 sm:px-3.5 sm:py-1.5 sm:text-xs dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+        >
+          <Play className="h-3 w-3 fill-current" />
+          <span>Preview</span>
+        </Link>
+      </div>
     </header>
   );
 }
@@ -425,14 +664,26 @@ export function StudioBottomTextDock({
   return (
     <div
       data-text-dock="true"
-      className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-5"
+      className="relative z-30 flex w-full shrink-0 justify-center px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3 sm:pb-3"
     >
-      <div className="pointer-events-auto flex max-w-[96vw] flex-col gap-2 rounded-3xl border border-white/25 bg-white/85 px-4 py-2.5 shadow-[0_16px_44px_rgba(0,0,0,0.34)] backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/85">
+      <div className="pointer-events-auto flex max-h-[30dvh] max-w-[96vw] flex-col gap-2 overflow-y-auto overscroll-contain rounded-3xl border border-white/25 bg-white/85 px-3 py-2 shadow-[0_16px_44px_rgba(0,0,0,0.34)] backdrop-blur-2xl sm:max-h-[38dvh] sm:px-4 sm:py-2.5 dark:border-white/15 dark:bg-neutral-900/85">
+        {/* Top Dock Row: Font Label + Always-Visible Done */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            Font &amp; Style
+          </span>
+          <button
+            type="button"
+            data-text-dock-done="true"
+            onClick={onDone}
+            className="shrink-0 rounded-full bg-neutral-900 px-3.5 py-1 text-[11px] font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
+          >
+            Done
+          </button>
+        </div>
+
         {/* Font Picker Strip + Custom Handwriting Font Maker */}
         <div className="flex flex-wrap items-center justify-center gap-1.5">
-          <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-            Font
-          </span>
           {effectiveCustomName && (
             <button
               type="button"
@@ -484,10 +735,9 @@ export function StudioBottomTextDock({
           )}
         </div>
 
-        {/* Size + Left Align + Presets + Optional Variant + Done */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 pt-2 dark:border-white/10">
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            {/* Consistent Size Scale */}
+        {/* Size + Left Align + Presets + Optional Variant */}
+        <div className="flex flex-wrap items-center justify-center gap-1.5 border-t border-black/8 pt-2 dark:border-white/10">
+          {/* Consistent Size Scale */}
             <div
               role="group"
               aria-label="Text size"
@@ -574,7 +824,7 @@ export function StudioBottomTextDock({
                 aria-label="Scene variant"
                 value={payload.variantId ?? activeTheme.variants[0].id}
                 onChange={(e) => onUpdate({ variantId: e.target.value })}
-                className="ml-1 rounded-full border border-black/12 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-neutral-800 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+                className="ml-1 rounded-full border border-black/12 bg-white/90 px-2.5 py-1 text-[16px] font-medium text-neutral-800 focus:outline-none sm:text-[11px] dark:border-white/15 dark:bg-neutral-800 dark:text-white"
               >
                 {activeTheme.variants.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -583,16 +833,6 @@ export function StudioBottomTextDock({
                 ))}
               </select>
             )}
-          </div>
-
-          <button
-            type="button"
-            data-text-dock-done="true"
-            onClick={onDone}
-            className="ml-auto shrink-0 rounded-full bg-neutral-900 px-3.5 py-1 text-[11px] font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900"
-          >
-            Done
-          </button>
         </div>
       </div>
     </div>
@@ -782,7 +1022,7 @@ export function CardDetailsModal({
               <select
                 value={payload.variantId ?? activeTheme.variants[0].id}
                 onChange={(e) => onUpdate({ variantId: e.target.value })}
-                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
               >
                 {activeTheme.variants.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -803,7 +1043,7 @@ export function CardDetailsModal({
                 value={payload.giftSlotText ?? ""}
                 onChange={(e) => onUpdate({ giftSlotText: e.target.value })}
                 placeholder="https://... or GIFT-CODE-2026"
-                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
               />
             </div>
           )}
@@ -817,7 +1057,7 @@ export function CardDetailsModal({
               value={payload.recipient}
               onChange={(e) => onUpdate({ recipient: e.target.value })}
               placeholder="Recipient name"
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
             />
           </div>
 
@@ -829,7 +1069,7 @@ export function CardDetailsModal({
               type="text"
               value={payload.greetingHeadline}
               onChange={(e) => onUpdate({ greetingHeadline: e.target.value })}
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
             />
           </div>
 
@@ -841,7 +1081,7 @@ export function CardDetailsModal({
               rows={3}
               value={payload.greetingBody}
               onChange={(e) => onUpdate({ greetingBody: e.target.value })}
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
             />
           </div>
 
@@ -853,7 +1093,7 @@ export function CardDetailsModal({
               rows={2}
               value={payload.signature}
               onChange={(e) => onUpdate({ signature: e.target.value })}
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
             />
           </div>
         </div>
@@ -880,6 +1120,9 @@ interface QrPairingModalProps {
   qrDataUrl: string;
   pairUrl: string;
   isSynced?: boolean;
+  syncStatus?: DraftSyncStatus;
+  onSyncNow?: () => void;
+  onStopSync?: () => void;
   showLanOverride?: boolean;
 }
 
@@ -891,11 +1134,19 @@ export function QrPairingModal({
   qrDataUrl,
   pairUrl,
   isSynced = false,
+  syncStatus,
+  onSyncNow,
+  onStopSync,
   showLanOverride = true,
 }: QrPairingModalProps) {
   useEscapeKey(open, onClose);
 
   if (!open) return null;
+
+  const resolvedSyncStatus: DraftSyncStatus =
+    syncStatus ??
+    (isSynced ? { state: "synced", pollIntervalMs: 1500, lastSyncedAt: null } : OFF_SYNC_STATUS);
+  const liveSynced = resolvedSyncStatus.state !== "off";
 
   return (
     <div
@@ -927,9 +1178,7 @@ export function QrPairingModal({
         </div>
 
         <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-300">
-          {isSynced
-            ? "Live sync active — strokes drawn on your iPhone or iPad appear here automatically."
-            : "Preparing live sync session…"}
+          {liveSynced ? getSyncStatusSummary(resolvedSyncStatus) : "Preparing live sync session…"}
         </p>
 
         <div className="mx-auto mb-3 flex h-48 w-48 items-center justify-center rounded-2xl bg-white p-2 shadow-inner">
@@ -950,7 +1199,7 @@ export function QrPairingModal({
               type="text"
               value={lanIp}
               onChange={(e) => onChangeLanIp(e.target.value)}
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-[16px] text-neutral-900 sm:text-xs dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
             />
           </div>
         )}
@@ -961,6 +1210,35 @@ export function QrPairingModal({
         >
           {pairUrl}
         </p>
+
+        {liveSynced && (onSyncNow || onStopSync) && (
+          <div className="mt-3 flex items-center justify-center gap-2">
+            {onSyncNow && (
+              <button
+                type="button"
+                data-qr-sync-now="true"
+                onClick={onSyncNow}
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-black/[0.04] px-3 py-1.5 text-xs font-medium text-neutral-800 transition hover:bg-black/[0.08] dark:border-white/15 dark:bg-white/[0.08] dark:text-neutral-100 dark:hover:bg-white/[0.14]"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${resolvedSyncStatus.state === "syncing" ? "animate-spin" : ""}`}
+                />
+                <span>Sync Now</span>
+              </button>
+            )}
+            {onStopSync && (
+              <button
+                type="button"
+                data-qr-stop-sync="true"
+                onClick={onStopSync}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-500/18 dark:text-rose-300"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Stop Sync</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1279,7 +1557,7 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
                 onChange={(e) => setBrand(e.target.value)}
                 placeholder="Store or brand"
                 aria-label="Gift card brand"
-                className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+                className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-white/15 dark:bg-neutral-800 dark:text-white"
               />
             </label>
             <label className="block">
@@ -1292,7 +1570,7 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="$25"
                 aria-label="Gift card amount"
-                className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+                className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-white/15 dark:bg-neutral-800 dark:text-white"
               />
             </label>
           </div>
@@ -1307,7 +1585,7 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
               onChange={(e) => setCode(e.target.value)}
               placeholder="XXXX-XXXX-XXXX"
               aria-label="Gift card redeem code"
-              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-mono text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-mono text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-white/15 dark:bg-neutral-800 dark:text-white"
             />
           </label>
 
@@ -1320,7 +1598,7 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Optional note"
-              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-sm dark:border-white/15 dark:bg-neutral-800 dark:text-white"
             />
           </label>
 
@@ -1333,7 +1611,7 @@ export function GiftCardModal({ open, giftCard, onSave, onClose }: GiftCardModal
               value={redeemUrl}
               onChange={(e) => setRedeemUrl(e.target.value)}
               placeholder="https://..."
-              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-amber-500 focus:outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] text-neutral-900 focus:border-amber-500 focus:outline-none sm:text-xs dark:border-white/15 dark:bg-neutral-800 dark:text-white"
             />
           </label>
 

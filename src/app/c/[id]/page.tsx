@@ -1,9 +1,12 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getStoredCardForViewer, getStoredCardMeta } from "@/lib/cardStore";
+import { getStoredCardForViewer } from "@/lib/cardStore";
 import { SharedCardClient } from "./SharedCardClient";
 
 export const dynamic = "force-dynamic";
+
+const loadSharedCard = cache((id: string) => getStoredCardForViewer(id));
 
 export async function generateMetadata({
   params,
@@ -11,13 +14,14 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const meta = await getStoredCardMeta(id);
-  if (!meta) {
+  const record = await loadSharedCard(id);
+  if (!record) {
     return {
       title: "Card Not Found",
       description: "This greeting card link could not be found.",
     };
   }
+  const meta = record.meta;
 
   const recipient = meta.recipient.trim();
   const title = recipient
@@ -40,6 +44,7 @@ export async function generateMetadata({
     title,
     description,
     openGraph: {
+      siteName: "Postd",
       title,
       description,
       type: "website",
@@ -67,7 +72,7 @@ export default async function SharedCardPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const record = await getStoredCardForViewer(id);
+  const record = await loadSharedCard(id);
   if (!record) {
     notFound();
   }

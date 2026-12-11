@@ -239,6 +239,8 @@ export interface PlacedSticker {
   y: number;
   scale: number;
   rotation: number;
+  flipX?: boolean;
+  flipY?: boolean;
   pokemonId?: number;
   imageUrl?: string;
   customDataUrl?: string;

@@ -14,6 +14,7 @@ interface MusicPillProps {
   title: string;
   isPlaying: boolean;
   soundEnabled: boolean;
+  autoplayBlocked?: boolean;
   onToggle: () => void;
 }
 
@@ -21,12 +22,14 @@ export function MusicPill({
   title,
   isPlaying,
   soundEnabled,
+  autoplayBlocked = false,
   onToggle,
 }: MusicPillProps) {
   const masterVolume = useMasterVolume();
   const soundCheckEnabled = useSoundCheck();
   const volumePct = Math.round(masterVolume * 100);
-  const active = isPlaying && soundEnabled && volumePct > 0;
+  const needsTap = Boolean(autoplayBlocked) && soundEnabled;
+  const active = isPlaying && soundEnabled && volumePct > 0 && !needsTap;
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextPct = Number(e.target.value);
@@ -45,20 +48,30 @@ export function MusicPill({
         type="button"
         data-music-pill="true"
         onClick={onToggle}
-        aria-label={active ? `Pause ${title}` : `Play ${title}`}
-        className="inline-flex max-w-[185px] items-center gap-2 rounded-full py-0.5 pr-1.5 pl-1 transition hover:bg-black/5 active:scale-[0.98] dark:hover:bg-white/10"
+        aria-label={
+          needsTap
+            ? `Tap to start music: ${title}`
+            : active
+              ? `Pause ${title}`
+              : `Play ${title}`
+        }
+        className="inline-flex max-w-[170px] items-center gap-2 rounded-full py-0.5 pr-1.5 pl-1 transition hover:bg-black/5 active:scale-[0.98] sm:max-w-[205px] dark:hover:bg-white/10"
       >
         <span
           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${
-            active
-              ? "bg-[#b91c1c] text-white"
-              : "bg-black/8 text-neutral-600 dark:bg-white/12 dark:text-neutral-300"
+            needsTap
+              ? "animate-pulse bg-amber-500 text-white"
+              : active
+                ? "bg-[#b91c1c] text-white"
+                : "bg-black/8 text-neutral-600 dark:bg-white/12 dark:text-neutral-300"
           }`}
         >
           ♪
         </span>
 
-        <span className="truncate">{title}</span>
+        <span className="truncate">
+          {needsTap ? `Tap to play · ${title}` : title}
+        </span>
 
         <span className="flex h-3 shrink-0 items-end gap-[2px]" aria-hidden="true">
           <span

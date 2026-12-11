@@ -13,6 +13,7 @@ import type { CardTheme, LightBulbSpec, ThemeEnvelopeSpec } from "@/themes/types
 import type { CardPayload } from "@/lib/cardState";
 import { resolveEnvelopeSpec } from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
+import { useViewportProfile } from "@/lib/useViewportProfile";
 import { CardFront } from "./CardFront";
 import { playEnvelopeUnseal } from "@/lib/sound";
 
@@ -126,7 +127,7 @@ export function EnvelopeStage({
   const [isHovered, setIsHovered] = useState(false);
   const [pullPx, setPullPx] = useState(0);
   const [failedFront, setFailedFront] = useState<string | null>(null);
-  const [viewport, setViewport] = useState({ w: 1200, h: 820 });
+  const vp = useViewportProfile();
   const envRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<number[]>([]);
   const lastTriggerRef = useRef(0);
@@ -141,15 +142,6 @@ export function EnvelopeStage({
   const tiltY = useMotionValue(0);
   const springTiltX = useSpring(tiltX, { stiffness: 160, damping: 22 });
   const springTiltY = useSpring(tiltY, { stiffness: 160, damping: 22 });
-
-  useEffect(() => {
-    const updateSize = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
-    };
-    updateSize();
-    window.addEventListener("resize", updateSize);
-    return () => window.removeEventListener("resize", updateSize);
-  }, []);
 
   useEffect(() => {
     const timers = timersRef.current;
@@ -263,15 +255,18 @@ export function EnvelopeStage({
   const aspect = parseAspectRatio(theme.aspectRatio);
   const maxCardH = Math.min(
     490,
-    Math.max(240, viewport.w - 64),
-    Math.max(240, (viewport.h - 210) / Math.max(0.55, aspect))
+    Math.max(180, vp.width - 48),
+    Math.max(180, (vp.height - (vp.isCompactHeight ? 220 : 190)) / Math.max(0.55, aspect))
   );
   const cardH = Math.round(maxCardH);
   const cardW = Math.round(cardH * aspect);
 
   // Compute CardStage's exact resting dimensions for a zero-jump handoff at `turning`
-  const maxStageH = Math.max(280, Math.min(540, viewport.h - 170));
-  const targetPanelW = Math.min(maxStageH * aspect, Math.max(220, viewport.w - 36));
+  const maxStageH = Math.max(
+    190,
+    Math.min(540, vp.height - (vp.isCompactHeight ? 210 : 170)),
+  );
+  const targetPanelW = Math.min(maxStageH * aspect, Math.max(170, vp.width - 32));
   const targetPanelH = targetPanelW / aspect;
   const turningScale = targetPanelH / Math.max(1, cardH);
 

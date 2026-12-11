@@ -30,12 +30,30 @@ const caveat = Caveat({
   display: "swap",
 });
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://postd.cards";
+
 // Project Snoops (Postd)
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   applicationName: "Postd",
   title: "Postd — Interactive Digital Greeting Cards",
   description:
     "Interactive 3D greeting cards with handwriting, stickers, soundtracks, and printable keepsakes.",
+  openGraph: {
+    siteName: "Postd",
+    title: "Postd — Interactive Digital Greeting Cards",
+    description:
+      "Interactive 3D greeting cards with handwriting, stickers, soundtracks, and printable keepsakes.",
+    url: "/",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Postd — Interactive Digital Greeting Cards",
+    description:
+      "Interactive 3D greeting cards with handwriting, stickers, soundtracks, and printable keepsakes.",
+  },
   appleWebApp: {
     capable: true,
     title: "Postd",

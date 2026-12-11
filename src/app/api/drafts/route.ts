@@ -1,7 +1,8 @@
 import os from "node:os";
 import { NextResponse } from "next/server";
 import type { CardPayload } from "@/lib/cardState";
-import { saveTempDraft } from "@/lib/cardStore";
+import { createOrRefreshTempDraft } from "@/lib/cardStore";
+import { checkRateLimit, getClientIp, rateLimitedResponse } from "@/lib/rateLimit";
 
 const MAX_BODY_BYTES = 2_600_000;
 
@@ -31,6 +32,17 @@ function detectLanIpv4(): string | null {
 }
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit(`drafts:post:${getClientIp(request)}`, {
+    limit: 30,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return rateLimitedResponse(
+      rl.retryAfterSec,
+      "Too many pairing sessions started. Please wait a moment.",
+    );
+  }
+
   try {
     const rawText = await request.text();
     if (!rawText || rawText.length > MAX_BODY_BYTES) {
@@ -49,13 +61,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid draft payload." }, { status: 400 });
     }
 
-    const saved = await saveTempDraft(body.payload, body.draftId);
+    const saved = await createOrRefreshTempDraft(body.payload, body.draftId);
     return NextResponse.json(
       {
         id: saved.id,
         updatedAt: saved.updatedAt,
         storage: saved.storage,
-        lanIp: detectLanIpv4(),
+        lanIp: process.env.NODE_ENV === "development" ? detectLanIpv4() : null,
       },
       { status: 201 },
     );
