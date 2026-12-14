@@ -3,7 +3,11 @@ import type { CardTheme, LightBulbSpec } from "@/themes/types";
 import {
   CARD_VIEWBOX_HEIGHT,
   CARD_VIEWBOX_WIDTH,
+  buildCoverImageFilterCss,
+  isLightHexColor,
   type CardPayload,
+  type CoverImageAdjustments,
+  type CoverTextOverlay,
   type InkStroke,
 } from "./cardState";
 import { strokeToSvgPath } from "./ink";
@@ -61,6 +65,10 @@ function renderStrokesGroup(strokes: InkStroke[]): string {
 }
 
 function buildInsideLeftPanelSvg(payload: CardPayload, theme: CardTheme): string {
+  const safeTextColor =
+    payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? payload.textColorHex
+      : null;
   const noteLines = payload.leftNote?.trim()
     ? wrapLines(payload.leftNote, 36)
     : [];
@@ -70,7 +78,7 @@ function buildInsideLeftPanelSvg(payload: CardPayload, theme: CardTheme): string
   const noteSvg = noteLines
     .map((line, i) => {
       const ly = 72 + i * 24;
-      return `<text x="${noteX}" y="${ly}" text-anchor="${anchor}" font-family="Georgia, 'Times New Roman', serif" font-size="16" fill="#3E3026">${escapeXml(
+      return `<text x="${noteX}" y="${ly}" text-anchor="${anchor}" font-family="Georgia, 'Times New Roman', serif" font-size="16" fill="${safeTextColor ?? "#3E3026"}">${escapeXml(
         line
       )}</text>`;
     })
@@ -87,6 +95,10 @@ function buildInsideLeftPanelSvg(payload: CardPayload, theme: CardTheme): string
 }
 
 function buildInsideRightPanelSvg(payload: CardPayload, theme: CardTheme): string {
+  const safeTextColor =
+    payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? payload.textColorHex
+      : null;
   const motifInner = theme
     .renderInsideRightMotifSvg()
     .replace(/^<svg[^>]*>/, "")
@@ -99,21 +111,23 @@ function buildInsideRightPanelSvg(payload: CardPayload, theme: CardTheme): strin
 
   let y = 212;
   const recipientSvg = payload.recipient.trim()
-    ? `<text x="210" y="${y}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="11" letter-spacing="2.2" fill="#7C6552">DEAR ${escapeXml(
+    ? `<text x="210" y="${y}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="11" letter-spacing="2.2" fill="${safeTextColor ?? "#7C6552"}">DEAR ${escapeXml(
         payload.recipient.trim().toUpperCase()
       )},</text>`
     : "";
   if (payload.recipient.trim()) y += 34;
 
-  const headlineSvg = `<text x="210" y="${y}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="22" fill="${
-    theme.palette.inkPrimary
-  }">${escapeXml(payload.greetingHeadline || theme.defaultGreeting.headline)}</text>`;
-  y += 32;
+  const headlineSvg = payload.greetingHeadline.trim()
+    ? `<text x="210" y="${y}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="22" fill="${
+        safeTextColor ?? theme.palette.inkPrimary
+      }">${escapeXml(payload.greetingHeadline)}</text>`
+    : "";
+  if (payload.greetingHeadline.trim()) y += 32;
 
   const bodySvg = bodyLines
     .map((line, i) => {
       const ly = y + i * 21;
-      return `<text x="210" y="${ly}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="13.5" fill="#4A3B31">${escapeXml(
+      return `<text x="210" y="${ly}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="13.5" fill="${safeTextColor ?? "#4A3B31"}">${escapeXml(
         line
       )}</text>`;
     })
@@ -123,7 +137,7 @@ function buildInsideRightPanelSvg(payload: CardPayload, theme: CardTheme): strin
   const sigSvg = sigLines
     .map((line, i) => {
       const sy = y + i * 19;
-      return `<text x="210" y="${sy}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13.5" fill="#6B5443">${escapeXml(
+      return `<text x="210" y="${sy}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13.5" fill="${safeTextColor ?? "#6B5443"}">${escapeXml(
         line
       )}</text>`;
     })
@@ -209,6 +223,8 @@ async function customCoverToJpegDataUrl(
   coverDataUrl: string,
   bulbs: LightBulbSpec[],
   litBulbIds?: string[],
+  adjustments?: CoverImageAdjustments,
+  coverText?: CoverTextOverlay,
   pixelWidth = 1320,
   pixelHeight = 2040
 ): Promise<string> {
@@ -228,14 +244,71 @@ async function customCoverToJpegDataUrl(
   ctx.fillStyle = "#FAF5EB";
   ctx.fillRect(0, 0, pixelWidth, pixelHeight);
 
-  // object-cover fit
-  const scale = Math.max(
-    pixelWidth / Math.max(1, baseImg.naturalWidth),
-    pixelHeight / Math.max(1, baseImg.naturalHeight)
-  );
+  const filterCss = buildCoverImageFilterCss(adjustments);
+  const zoom = typeof adjustments?.zoom === "number" ? Math.max(1, Math.min(2.2, adjustments.zoom)) : 1;
+  const maxPan = Math.max(0, (zoom - 1) * 50);
+  const clampedX = Math.max(-maxPan, Math.min(maxPan, adjustments?.offsetX ?? 0));
+  const clampedY = Math.max(-maxPan, Math.min(maxPan, adjustments?.offsetY ?? 0));
+  const offX = (clampedX / 100) * pixelWidth;
+  const offY = (clampedY / 100) * pixelHeight;
+
+  ctx.save();
+  if (filterCss) {
+    ctx.filter = filterCss;
+  }
+  // object-cover fit + optional zoom/pan
+  const scale =
+    Math.max(
+      pixelWidth / Math.max(1, baseImg.naturalWidth),
+      pixelHeight / Math.max(1, baseImg.naturalHeight)
+    ) * zoom;
   const dw = baseImg.naturalWidth * scale;
   const dh = baseImg.naturalHeight * scale;
-  ctx.drawImage(baseImg, (pixelWidth - dw) / 2, (pixelHeight - dh) / 2, dw, dh);
+  ctx.drawImage(baseImg, (pixelWidth - dw) / 2 + offX, (pixelHeight - dh) / 2 + offY, dw, dh);
+  ctx.restore();
+
+  if (coverText?.text?.trim()) {
+    ctx.save();
+    const pxFont = Math.round(((coverText.fontSizePt ?? 20) * 0.34 * pixelWidth) / 100);
+    ctx.font = `600 ${pxFont}px Georgia, 'Times New Roman', serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const ty = ((Math.max(12, Math.min(90, coverText.yPct ?? 78)) / 100) * pixelHeight);
+    if (coverText.backdrop === "glass") {
+      const measured = Math.min(pixelWidth * 0.84, ctx.measureText(coverText.text).width);
+      const padX = Math.round(pxFont * 0.65);
+      const padY = Math.round(pxFont * 0.38);
+      const pillW = Math.min(pixelWidth * 0.92, measured + padX * 2);
+      const pillH = Math.round(pxFont * 1.25 + padY * 2);
+      const rx = pixelWidth / 2 - pillW / 2;
+      const ry = ty - pillH / 2;
+      const radius = Math.min(28, pillH * 0.42);
+      const lightText = isLightHexColor(coverText.color);
+      const grad = ctx.createLinearGradient(rx, ry, rx, ry + pillH);
+      if (lightText) {
+        grad.addColorStop(0, "rgba(255, 255, 255, 0.34)");
+        grad.addColorStop(0.55, "rgba(255, 255, 255, 0.16)");
+        grad.addColorStop(1, "rgba(18, 22, 32, 0.28)");
+      } else {
+        grad.addColorStop(0, "rgba(255, 255, 255, 0.72)");
+        grad.addColorStop(1, "rgba(255, 255, 255, 0.44)");
+      }
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, pillW, pillH, radius);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = lightText ? "rgba(255,255,255,0.62)" : "rgba(255,255,255,0.88)";
+      ctx.stroke();
+    } else if (coverText.backdrop !== "none") {
+      ctx.shadowColor = "rgba(0,0,0,0.55)";
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 4;
+    }
+    ctx.fillStyle = coverText.color ?? "#FFFFFF";
+    ctx.fillText(coverText.text, pixelWidth / 2, ty, pixelWidth * 0.88);
+    ctx.restore();
+  }
 
   const bulbsSvg = buildStaticBulbsOverlaySvg(bulbs, litBulbIds);
   if (bulbsSvg) {
@@ -261,13 +334,21 @@ export async function exportPrintablePdf(
   theme: CardTheme,
   litBulbIds?: string[]
 ): Promise<void> {
-  const activeBulbs =
-    payload.customBulbs && payload.customBulbs.length > 0
-      ? payload.customBulbs
+  const hasManualBulbs = Boolean(payload.customBulbs && payload.customBulbs.length > 0);
+  const activeBulbs = hasManualBulbs
+    ? payload.customBulbs!
+    : payload.customCoverDataUrl
+      ? []
       : theme.bulbs;
 
   const frontPromise = payload.customCoverDataUrl
-    ? customCoverToJpegDataUrl(payload.customCoverDataUrl, activeBulbs, litBulbIds)
+    ? customCoverToJpegDataUrl(
+        payload.customCoverDataUrl,
+        activeBulbs,
+        litBulbIds,
+        payload.coverAdjustments,
+        payload.coverText
+      )
     : svgToJpegDataUrl(theme.renderCoverFullSvg(litBulbIds));
 
   const [backJpg, frontJpg, insideLeftJpg, insideRightJpg] = await Promise.all([

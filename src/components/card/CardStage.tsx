@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import type { CardTheme, LightBulbSpec } from "@/themes/types";
-import { resolveEnvelopeSpec } from "@/lib/envelopes";
+import {
+  buildWaxSealAppearance,
+  resolveEnvelopeSpec,
+  resolveWaxSealGlyph,
+} from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
 import { useViewportProfile } from "@/lib/useViewportProfile";
 import type { CardPayload } from "@/lib/cardState";
@@ -30,6 +34,9 @@ interface CardStageProps {
   customCoverDataUrl?: string | null;
   customBulbs?: LightBulbSpec[] | null;
   isZoomed?: boolean;
+  renderScale?: number;
+  gestureActive?: boolean;
+  registerCancelTouch?: (fn: () => void) => () => void;
   onPanDrag?: (dx: number, dy: number) => void;
   onResetZoom?: () => void;
 }
@@ -56,6 +63,9 @@ export function CardStage({
   customCoverDataUrl,
   customBulbs,
   isZoomed = false,
+  renderScale = 1,
+  gestureActive = false,
+  registerCancelTouch,
   onPanDrag,
   onResetZoom,
 }: CardStageProps) {
@@ -96,12 +106,18 @@ export function CardStage({
   const prevAngleRef = useRef(targetAngle);
 
   const aspect = parseAspectRatio(theme.aspectRatio);
+  const safeRenderScale = Math.max(1, Math.min(4, renderScale));
   const maxH = Math.max(
     190,
     Math.min(540, vp.height - (vp.isCompactHeight ? 210 : 170)),
   );
-  const panelWidth = Math.min(maxH * aspect, Math.max(170, vp.width - 32));
+  const basePanelWidth = Math.min(maxH * aspect, Math.max(170, vp.width - 32));
+  const panelWidth = basePanelWidth * safeRenderScale;
   const panelHeight = panelWidth / aspect;
+  const panelWidthMv = useMotionValue(panelWidth);
+  useEffect(() => {
+    panelWidthMv.set(panelWidth);
+  }, [panelWidth, panelWidthMv]);
 
   // Gentle tactile cover lift when hovering over a closed card
   const effectiveAngle =
@@ -141,6 +157,25 @@ export function CardStage({
   }, [effectiveAngle, targetAngle, rawAngle, soundEnabled]);
 
   useEffect(() => {
+    if (!registerCancelTouch) return undefined;
+    return registerCancelTouch(() => {
+      if (dragRef.current.active) {
+        dragRef.current.active = false;
+        const el = stageRef.current;
+        if (el && dragRef.current.pointerId >= 0) {
+          try {
+            if (el.hasPointerCapture(dragRef.current.pointerId)) {
+              el.releasePointerCapture(dragRef.current.pointerId);
+            }
+          } catch {
+            // Ignore already-released pointers
+          }
+        }
+      }
+    });
+  }, [registerCancelTouch]);
+
+  useEffect(() => {
     if (reducedMotion || typeof window === "undefined") return;
     const handleOrientation = (e: DeviceOrientationEvent) => {
       if (e.gamma == null || e.beta == null) return;
@@ -171,12 +206,13 @@ export function CardStage({
     return Math.pow(1 - p, 1.35) * 90;
   });
 
-  const centerShiftX = useTransform([springAngle, assemblyYaw], ([a, yaw]) => {
+  const centerShiftX = useTransform([springAngle, assemblyYaw, panelWidthMv], ([a, yaw, pw]) => {
+    const w = pw as number;
     const hf = (180 - (a as number)) / 2;
     const radL = (((yaw as number) + hf) * Math.PI) / 180;
     const radR = (((yaw as number) - hf) * Math.PI) / 180;
-    const xL = -panelWidth * Math.cos(radL);
-    const xR = panelWidth * Math.cos(radR);
+    const xL = -w * Math.cos(radL);
+    const xR = w * Math.cos(radR);
     const minX = Math.min(0, xL, xR);
     const maxX = Math.max(0, xL, xR);
     return -((minX + maxX) / 2);
@@ -186,11 +222,11 @@ export function CardStage({
     const hf = (180 - (a as number)) / 2;
     const radL = (((yaw as number) + hf) * Math.PI) / 180;
     const radR = (((yaw as number) - hf) * Math.PI) / 180;
-    const xL = -panelWidth * Math.cos(radL);
-    const xR = panelWidth * Math.cos(radR);
+    const xL = -basePanelWidth * Math.cos(radL);
+    const xR = basePanelWidth * Math.cos(radR);
     const minX = Math.min(0, xL, xR);
     const maxX = Math.max(0, xL, xR);
-    return Math.max(0.96, (maxX - minX) / Math.max(1, panelWidth));
+    return Math.max(0.96, (maxX - minX) / Math.max(1, basePanelWidth));
   });
   const shadowY = useTransform(
     springAngle,
@@ -205,11 +241,11 @@ export function CardStage({
     const hf = (180 - (a as number)) / 2;
     const radL = (((yaw as number) + hf) * Math.PI) / 180;
     const radR = (((yaw as number) - hf) * Math.PI) / 180;
-    const xL = -panelWidth * Math.cos(radL);
-    const xR = panelWidth * Math.cos(radR);
+    const xL = -basePanelWidth * Math.cos(radL);
+    const xR = basePanelWidth * Math.cos(radR);
     const minX = Math.min(0, xL, xR);
     const maxX = Math.max(0, xL, xR);
-    const visibleWidth = Math.max(panelWidth, maxX - minX);
+    const visibleWidth = Math.max(basePanelWidth, maxX - minX);
     return Math.min(1, Math.max(0.45, (vp.width - 32) / visibleWidth));
   });
 
@@ -254,6 +290,7 @@ export function CardStage({
   );
 
   const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (gestureActive && e.pointerType === "touch") return;
     if (dragRef.current.active) {
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
@@ -302,8 +339,8 @@ export function CardStage({
       return;
     }
 
-    // Touch pinch & single-finger pan while zoomed are handled by ZoomableStage
-    if (isZoomed && e.pointerType === "touch") {
+    // Multi-touch pinch & single-finger pan while zoomed are handled by ZoomableStage
+    if ((gestureActive || isZoomed) && e.pointerType === "touch") {
       return;
     }
 
@@ -325,6 +362,10 @@ export function CardStage({
   };
 
   const handleStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (gestureActive && e.pointerType === "touch") {
+      dragRef.current.active = false;
+      return;
+    }
     if (!dragRef.current.active) return;
     const moved = Math.hypot(
       e.clientX - dragRef.current.startX,
@@ -382,12 +423,14 @@ export function CardStage({
     };
   }, [showClosedSeal]);
 
-  const envSpec = resolveEnvelopeSpec(theme, payload.envelopeThemeId);
-  const sealBorderColor = theme.palette.goldFoil || "#E2C378";
-  const sealBackground =
-    envSpec.sealHex === "#DC2626"
-      ? "radial-gradient(circle at 32% 30%, #DC2626 0%, #991B1B 62%, #691010 100%)"
-      : `radial-gradient(circle at 32% 30%, ${envSpec.sealHex} 0%, ${envSpec.flapColorHex} 100%)`;
+  const envSpec = resolveEnvelopeSpec(
+    theme,
+    payload.envelopeThemeId,
+    payload.envelopeColorHex,
+    payload.waxSealColorHex,
+  );
+  const waxAppearance = buildWaxSealAppearance(envSpec.sealHex);
+  const waxGlyph = resolveWaxSealGlyph(payload.waxSealIcon, payload.recipient);
   const sealVisuallyActive = !sealCueFaded || isHovered;
 
   return (
@@ -395,6 +438,7 @@ export function CardStage({
       ref={stageRef}
       data-fold-geometry="butterfly-hinge"
       data-fold-angle={Math.round(targetAngle)}
+      data-card-render-scale={safeRenderScale.toFixed(2)}
       onPointerEnter={() => setIsHovered(true)}
       onPointerDown={handleStagePointerDown}
       onPointerMove={handleStagePointerMove}
@@ -402,10 +446,10 @@ export function CardStage({
       onPointerCancel={handleStagePointerUp}
       onPointerLeave={handleStagePointerLeave}
       onDoubleClick={isZoomed ? onResetZoom : undefined}
-      className={`relative flex flex-1 min-h-full w-full items-center justify-center select-none ${
-        isZoomed ? "touch-none cursor-move" : "touch-pan-y cursor-grab active:cursor-grabbing"
+      className={`relative flex flex-1 min-h-full w-full items-center justify-center touch-none select-none ${
+        isZoomed ? "cursor-move" : "cursor-grab active:cursor-grabbing"
       }`}
-      style={{ perspective: "1800px" }}
+      style={{ perspective: `${Math.round(1800 * safeRenderScale)}px` }}
     >
       {/* Outer Orbit & Tilt Wrapper centered in viewport */}
       <motion.div
@@ -418,7 +462,7 @@ export function CardStage({
           rotateX: outerPitchX,
           rotateY: outerYawY,
         }}
-        className="relative will-change-transform"
+        className="relative"
       >
         {/* Unified Duo ambient & grounded contact shadow (zero shadow crossing the spine) */}
         <motion.div
@@ -464,7 +508,7 @@ export function CardStage({
             x: centerShiftX,
             rotateY: assemblyYaw,
           }}
-          className="relative will-change-transform"
+          className="relative"
         >
           {/* LEFT HALF (Inside Left + Front Cover) */}
           <motion.div
@@ -480,7 +524,6 @@ export function CardStage({
               x: leftThicknessShift,
               rotateY: halfFold,
             }}
-            className="will-change-transform"
           >
             {/* Interior face: Inside Left */}
             <div
@@ -532,6 +575,9 @@ export function CardStage({
               <CardFront
                 theme={theme}
                 customCoverDataUrl={customCoverDataUrl}
+                coverAdjustments={payload.coverAdjustments}
+                coverText={payload.coverText}
+                fontFamily={payload.fontFamily}
                 customBulbs={customBulbs}
                 litBulbs={litBulbs}
                 onToggleBulb={handleBulbClick}
@@ -576,13 +622,14 @@ export function CardStage({
                     className="group absolute top-1/2 right-3 z-40 flex -translate-y-1/2 flex-row-reverse cursor-pointer items-center gap-1.5 focus:outline-none focus-visible:!opacity-100"
                   >
                     <span
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-bold text-[#FEF3C7] shadow-[0_6px_16px_rgba(0,0,0,0.42)] transition-transform group-hover:scale-110 group-active:scale-95"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-bold shadow-[0_6px_16px_rgba(0,0,0,0.42)] transition-transform group-hover:scale-110 group-active:scale-95"
                       style={{
-                        background: sealBackground,
-                        borderColor: sealBorderColor,
+                        background: waxAppearance.background,
+                        borderColor: waxAppearance.borderColor,
+                        color: waxAppearance.textColor,
                       }}
                     >
-                      ✦
+                      {waxGlyph}
                     </span>
                     <span className="rounded-full border border-white/30 bg-white/88 px-2.5 py-1 text-[11px] font-semibold text-neutral-800 shadow-md backdrop-blur-md">
                       Open
@@ -607,7 +654,6 @@ export function CardStage({
               x: rightThicknessShift,
               rotateY: rightHalfFold,
             }}
-            className="will-change-transform"
           >
             {/* Interior face: Inside Right */}
             <div

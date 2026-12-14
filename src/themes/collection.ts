@@ -88,7 +88,7 @@ const sakuraBlossomTheme: CardTheme = {
     <ellipse cx="142" cy="442" rx="7" ry="4" transform="rotate(-32 142 442)" />
     <ellipse cx="268" cy="466" rx="6" ry="3.5" transform="rotate(16 268 466)" />
   </g>
-  <text x="210" y="514" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" letter-spacing="4" fill="#6D283D">FOR YOU</text>
+  <text x="210" y="494" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" letter-spacing="4" fill="#6D283D">FOR YOU</text>
 </svg>`,
   renderCoverFullSvg: () => sakuraBlossomTheme.renderCoverBaseSvg(),
   renderInsideRightMotifSvg: () => insideStarMotifSvg("#DB2777"),
@@ -149,7 +149,7 @@ const midnightAuroraTheme: CardTheme = {
     <polygon points="326,356 296,446 356,446" /><polygon points="368,382 344,454 392,454" />
   </g>
   <rect x="20" y="20" width="380" height="540" rx="14" fill="none" stroke="#99F6E4" stroke-width="1" opacity="0.38" />
-  <text x="210" y="524" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="15" letter-spacing="3.5" fill="#1E293B">WINTER WONDER</text>
+  <text x="210" y="496" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="15" letter-spacing="3.5" fill="#1E293B">WINTER WONDER</text>
 </svg>`,
   renderCoverFullSvg: () => midnightAuroraTheme.renderCoverBaseSvg(),
   renderInsideRightMotifSvg: () => insideStarMotifSvg("#059669"),

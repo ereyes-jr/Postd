@@ -40,7 +40,7 @@ const TIPS: QuickTipItem[] = [
     body: "Sketch across both inside pages or open Pair iPhone / iPad in ••• to write live with your finger or Apple Pencil. No stylus? Tap Text at the bottom to type a personal letter on the left page instead.",
     highlights: [
       "Pinch to zoom (100%–400%), 2-finger tap to Undo, 3-finger tap to Redo",
-      "Use Text mode to write inside both the Left & Right pages with S/M/L sizing",
+      "Use Text mode to write inside both Left & Right pages with 9pt–20pt font sizing",
       "Use the left ink wheel for colors, nib styles, and Object or Pixel erasing",
     ],
     gradient: "linear-gradient(135deg, #1E3A8A 0%, #312E81 55%, #0F172A 100%)",
@@ -125,9 +125,9 @@ const TIPS: QuickTipItem[] = [
     subtitle: "1 Envelope → 2 Cover → 3 Inside → 4 Extras",
     body: "Follow the Next buttons at the bottom of Compose from Envelope to Preview & Send (or jump straight to any step at the top).",
     highlights: [
-      "Create a share link (with an optional secret passcode to unseal)",
+      "Tap Send / Share to copy a short link (with an optional secret passcode to unseal)",
+      "Save an interactive .html keepsake with your chosen music baked right in",
       "Download a print-ready duplex PDF for physical folded cardstock",
-      "Download an interactive .html file with your chosen music baked right in",
     ],
     gradient: "linear-gradient(135deg, #0F766E 0%, #0284C7 55%, #1E293B 100%)",
     accentBg: "bg-cyan-200/20 text-cyan-100",

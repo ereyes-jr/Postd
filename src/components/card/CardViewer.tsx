@@ -43,7 +43,11 @@ import { GiftCardInsertOverlay } from "./GiftCardInsertOverlay";
 import { FloatingDock } from "../ui/FloatingDock";
 import { MusicPill } from "../ui/MusicPill";
 import { YouTubeAudioHost } from "../ui/YouTubeAudioHost";
-import { ZoomableStage, type StageTransform } from "../studio/ZoomableStage";
+import {
+  ZoomableStage,
+  useCommittedZoomScale,
+  type StageTransform,
+} from "../studio/ZoomableStage";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { exportOfflineHtml, exportPrintablePdf } from "@/lib/export";
 
@@ -116,6 +120,21 @@ export function CardViewer({
     ty: 0,
   });
   const [zoomHintDismissed, setZoomHintDismissed] = useState<boolean>(false);
+  const [previewGestureActive, setPreviewGestureActive] = useState<boolean>(false);
+  const committedPreviewScale = useCommittedZoomScale(
+    previewZoom.scale,
+    previewGestureActive,
+  );
+  const cancelPreviewTouchCallbacksRef = useRef<Set<() => void>>(new Set());
+  const registerPreviewCancelTouch = useCallback((fn: () => void) => {
+    cancelPreviewTouchCallbacksRef.current.add(fn);
+    return () => {
+      cancelPreviewTouchCallbacksRef.current.delete(fn);
+    };
+  }, []);
+  const handlePreviewGestureStart = useCallback(() => {
+    cancelPreviewTouchCallbacksRef.current.forEach((fn) => fn());
+  }, []);
 
   useEscapeKey(shareOpen, () => setShareOpen(false));
 
@@ -157,8 +176,10 @@ export function CardViewer({
     () =>
       effectiveCustomBulbs && effectiveCustomBulbs.length > 0
         ? effectiveCustomBulbs
-        : theme.bulbs,
-    [effectiveCustomBulbs, theme.bulbs]
+        : effectiveCustomCover
+          ? []
+          : theme.bulbs,
+    [effectiveCustomBulbs, effectiveCustomCover, theme.bulbs]
   );
 
   const litBulbs = useMemo<Record<string, boolean>>(
@@ -658,6 +679,10 @@ export function CardViewer({
               allowSingleFingerPan={previewZoom.scale > 1.05}
               allowUnzoomedOverflow
               clipOverflow={false}
+              smoothTransition={!previewGestureActive}
+              committedScale={committedPreviewScale}
+              onGestureActiveChange={setPreviewGestureActive}
+              onGestureStart={handlePreviewGestureStart}
               onResetZoom={handleResetPreviewZoom}
               className="flex-1 self-stretch w-full"
             >
@@ -674,6 +699,9 @@ export function CardViewer({
                 customCoverDataUrl={effectiveCustomCover}
                 customBulbs={effectiveCustomBulbs}
                 isZoomed={previewZoom.scale > 1.05}
+                renderScale={committedPreviewScale}
+                gestureActive={previewGestureActive}
+                registerCancelTouch={registerPreviewCancelTouch}
                 onPanDrag={handlePreviewPanDrag}
                 onResetZoom={handleResetPreviewZoom}
               />

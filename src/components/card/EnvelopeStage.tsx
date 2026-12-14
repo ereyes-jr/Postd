@@ -11,7 +11,11 @@ import {
 import { motion, useMotionValue, useSpring } from "motion/react";
 import type { CardTheme, LightBulbSpec, ThemeEnvelopeSpec } from "@/themes/types";
 import type { CardPayload } from "@/lib/cardState";
-import { resolveEnvelopeSpec } from "@/lib/envelopes";
+import {
+  buildWaxSealAppearance,
+  resolveEnvelopeSpec,
+  resolveWaxSealGlyph,
+} from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
 import { useViewportProfile } from "@/lib/useViewportProfile";
 import { CardFront } from "./CardFront";
@@ -121,7 +125,14 @@ export function EnvelopeStage({
   onUnsealed,
 }: EnvelopeStageProps) {
   const uid = useId().replace(/:/g, "");
-  const env = resolveEnvelopeSpec(theme, payload.envelopeThemeId);
+  const env = resolveEnvelopeSpec(
+    theme,
+    payload.envelopeThemeId,
+    payload.envelopeColorHex,
+    payload.waxSealColorHex,
+  );
+  const waxAppearance = buildWaxSealAppearance(env.sealHex);
+  const waxGlyph = resolveWaxSealGlyph(payload.waxSealIcon, payload.recipient);
   const [phase, setPhase] = useState<"sealed" | "unsealed" | "turning">("sealed");
   const [flapBehind, setFlapBehind] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -451,6 +462,9 @@ export function EnvelopeStage({
           <CardFront
             theme={theme}
             customCoverDataUrl={customCoverDataUrl}
+            coverAdjustments={payload.coverAdjustments}
+            coverText={payload.coverText}
+            fontFamily={payload.fontFamily}
             customBulbs={customBulbs}
             litBulbs={litBulbs}
             onToggleBulb={() => {}}
@@ -805,19 +819,18 @@ export function EnvelopeStage({
             className="flex items-center justify-center rounded-full focus:outline-none cursor-pointer"
           >
             <span
-              className="relative flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#E2C378] text-sm font-bold text-[#FEF3C7] shadow-[0_8px_18px_rgba(0,0,0,0.44)] transition-shadow group-hover:shadow-[0_10px_24px_rgba(226,195,120,0.42)]"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full border-2 text-sm font-bold shadow-[0_8px_18px_rgba(0,0,0,0.44)] transition-shadow group-hover:shadow-[0_10px_24px_rgba(226,195,120,0.42)]"
               style={{
-                background:
-                  env.sealHex === "#DC2626"
-                    ? "radial-gradient(circle at 32% 28%, #EF4444 0%, #B91C1C 45%, #7F1D1D 100%)"
-                    : `radial-gradient(circle at 32% 28%, ${env.sealHex} 0%, ${env.flapColorHex} 100%)`,
+                background: waxAppearance.background,
+                borderColor: waxAppearance.borderColor,
+                color: waxAppearance.textColor,
               }}
             >
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-[3px] rounded-full border border-[#FDE68A]/35"
               />
-              ✦
+              {waxGlyph}
             </span>
           </motion.button>
         </div>

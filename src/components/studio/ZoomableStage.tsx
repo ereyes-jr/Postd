@@ -27,6 +27,7 @@ interface ZoomableStageProps {
   allowUnzoomedOverflow?: boolean;
   clipOverflow?: boolean;
   smoothTransition?: boolean;
+  committedScale?: number;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
@@ -59,6 +60,36 @@ interface PanSession {
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
+
+/**
+ * Holds back native dimension re-layout during active pinch/transitions so
+ * gestures run at 60fps on GPU `scale()`, then commits to native `renderScale`
+ * once idle so text and vector ink rasterize sharp at Retina DPI.
+ */
+export function useCommittedZoomScale(
+  scale: number,
+  gestureActive: boolean,
+  settleDelayMs = 260,
+): number {
+  const [committedScale, setCommittedScale] = useState(scale);
+  const wasGestureRef = useRef(false);
+
+  useEffect(() => {
+    if (gestureActive) {
+      wasGestureRef.current = true;
+      return;
+    }
+    if (wasGestureRef.current) {
+      wasGestureRef.current = false;
+      const id = window.setTimeout(() => setCommittedScale(scale), 0);
+      return () => window.clearTimeout(id);
+    }
+    const id = window.setTimeout(() => setCommittedScale(scale), settleDelayMs);
+    return () => window.clearTimeout(id);
+  }, [scale, gestureActive, settleDelayMs]);
+
+  return gestureActive ? committedScale : committedScale;
+}
 
 const isBrowserZoomed = (): boolean =>
   typeof window !== "undefined" && (window.visualViewport?.scale ?? 1) > 1.03;
@@ -94,6 +125,7 @@ export function ZoomableStage({
   allowUnzoomedOverflow = false,
   clipOverflow = true,
   smoothTransition = false,
+  committedScale = 1,
   className = "",
   style,
   children,
@@ -491,6 +523,16 @@ export function ZoomableStage({
     }
   };
 
+  const safeCommitted = Math.max(0.25, committedScale);
+  const residualScale = transform.scale / safeCommitted;
+  const hasResidualScale = Math.abs(residualScale - 1) > 0.001;
+  const hasOffset = Math.abs(transform.tx) > 0.01 || Math.abs(transform.ty) > 0.01;
+  const transformCss = !hasResidualScale && !hasOffset
+    ? undefined
+    : hasResidualScale
+      ? `translate(${transform.tx}px, ${transform.ty}px) scale(${residualScale})`
+      : `translate(${transform.tx}px, ${transform.ty}px)`;
+
   return (
     <div
       ref={stageRef}
@@ -507,14 +549,15 @@ export function ZoomableStage({
       }}
     >
       <div
+        data-zoomable-inner="true"
         className="flex h-full w-full items-center justify-center"
         style={{
-          transform:
-            transform.scale === 1 && transform.tx === 0 && transform.ty === 0
-              ? undefined
-              : `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
+          transform: transformCss,
           transformOrigin: "center center",
-          transition: smoothTransition ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)" : undefined,
+          transition:
+            smoothTransition && hasResidualScale
+              ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)"
+              : undefined,
         }}
       >
         {children}

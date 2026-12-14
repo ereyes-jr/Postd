@@ -15,7 +15,9 @@ import {
   CARD_VIEWBOX_HEIGHT,
   CARD_VIEWBOX_WIDTH,
   getCardFontStack,
+  getCardTypographyCqw,
   getCardTypographySizes,
+  resolveCardFontSizePt,
   type CardPanelSide,
   type CardPayload,
   type InkStroke,
@@ -611,18 +613,15 @@ export function PencilCanvas({
   };
 
   const aspect = parseAspectRatio(theme.aspectRatio);
-  const typo = getCardTypographySizes(payload.textSizeScale);
+  const resolvedFontPt = resolveCardFontSizePt(payload);
+  const typo = getCardTypographySizes(resolvedFontPt, payload.textFieldSizesPt);
+  const cqwSizes = getCardTypographyCqw(resolvedFontPt, payload.textFieldSizesPt);
   const leftNoteAlign = payload.leftNoteAlign ?? "left";
   const fontStack = getCardFontStack(payload.fontFamily);
-  const scaleFactor =
-    payload.textSizeScale === "sm" ? 0.86 : payload.textSizeScale === "lg" ? 1.18 : 1;
-  const cqwSizes = {
-    recipient: 3.0 * scaleFactor,
-    headline: 6.0 * scaleFactor,
-    body: 3.85 * scaleFactor,
-    signature: 3.85 * scaleFactor,
-    leftNote: 4.15 * scaleFactor,
-  };
+  const customTextColor =
+    payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? payload.textColorHex
+      : undefined;
   const getFieldScaling = (cqw: number) => {
     const targetPx = panelWidth > 0 ? (panelWidth * cqw) / 100 : 16;
     const useInverseScale = isTouch && panelWidth > 0 && targetPx < 15.9;
@@ -817,11 +816,8 @@ export function PencilCanvas({
                 onActivatePanel?.();
               }}
               data-inline-left-editor="true"
-              className="pointer-events-auto flex flex-1 min-h-0 flex-col rounded-xl border border-dashed border-amber-800/35 bg-white/45 p-2 transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20"
+              className="pointer-events-auto flex flex-1 min-h-0 flex-col rounded-lg px-1.5 py-1 transition hover:bg-amber-900/[0.03] focus-within:bg-white/35 focus-within:ring-1 focus-within:ring-amber-800/30"
             >
-              <span className="mb-1 block shrink-0 font-sans text-[8.5px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
-                Left Page Note (Optional)
-              </span>
               <div className="relative min-h-0 flex-1 w-full">
                 <textarea
                   ref={leftTextareaRef}
@@ -867,8 +863,8 @@ export function PencilCanvas({
                       caretProgress: estimateTextareaProgress(e.currentTarget),
                     });
                   }}
-                  placeholder="Type a personal letter or note here if you aren't drawing with a stylus…"
-                  className="resize-none overflow-hidden bg-transparent text-[#3E3026] placeholder:text-[#7C6552]/45 focus:outline-none"
+                  placeholder="Type here to write a letter"
+                  className="resize-none overflow-hidden bg-transparent text-[#3E3026] placeholder:text-[#7C6552]/50 focus:outline-none"
                   style={
                     leftScale.useInverseScale
                       ? {
@@ -881,6 +877,7 @@ export function PencilCanvas({
                           fontSize: "16px",
                           lineHeight: 1.6,
                           textAlign: leftNoteAlign,
+                          ...(customTextColor ? { color: customTextColor } : {}),
                           transform: `scale(${leftScale.scale})`,
                           transformOrigin: "top left",
                         }
@@ -891,6 +888,7 @@ export function PencilCanvas({
                           fontSize: typo.leftNote,
                           lineHeight: 1.6,
                           textAlign: leftNoteAlign,
+                          ...(customTextColor ? { color: customTextColor } : {}),
                         }
                   }
                 />
@@ -921,6 +919,7 @@ export function PencilCanvas({
                   fontSize: typo.leftNote,
                   lineHeight: 1.6,
                   textAlign: leftNoteAlign,
+                  ...(customTextColor ? { color: customTextColor } : {}),
                 }}
               >
                 {payload.leftNote}
@@ -930,11 +929,11 @@ export function PencilCanvas({
         </div>
       )}
 
-      {/* Inside Right Printed Greeting + Inline Text Editor */}
+      {/* Inside Right Printed Greeting + Seamless Inline Text Editor */}
       {activeSide === "right" && (
         <div
           className={`absolute inset-0 flex flex-col items-center justify-between text-center ${
-            textMode ? "pointer-events-none z-25 opacity-100" : "pointer-events-none opacity-88"
+            textMode ? "pointer-events-none z-25 opacity-100" : "pointer-events-none opacity-92"
           }`}
           style={{ padding: "6.5cqw 7.5cqw" }}
         >
@@ -944,11 +943,11 @@ export function PencilCanvas({
               src={insideAsset}
               alt=""
               onError={() => setFailedInsideAsset(insideAsset)}
-              className={`${textMode ? "max-h-[42px]" : "max-h-[14cqw]"} w-[76%] max-w-[240px] object-contain transition-all`}
+              className="max-h-[14cqw] w-[76%] max-w-[240px] shrink-0 object-contain transition-all"
             />
           ) : (
             <div
-              className={`${textMode ? "max-h-[42px] w-[54%]" : "w-[76%]"} max-w-[240px] transition-all [&>svg]:h-auto [&>svg]:w-full`}
+              className="w-[76%] max-w-[240px] shrink-0 transition-all [&>svg]:h-auto [&>svg]:w-full"
               dangerouslySetInnerHTML={{ __html: motifMarkup }}
             />
           )}
@@ -960,248 +959,268 @@ export function PencilCanvas({
                 onActivatePanel?.();
               }}
               data-inline-text-editor="true"
-              className="pointer-events-auto my-auto flex w-full max-w-[84%] flex-1 min-h-0 flex-col justify-center gap-1.5 py-1"
+              className="pointer-events-auto my-auto flex w-full max-w-[82%] min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain"
               style={{ fontFamily: fontStack }}
             >
-              <label className="block shrink-0 rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
-                  Recipient
-                </span>
-                <div
-                  className="relative w-full"
-                  style={{ height: `${Math.max(16, Math.ceil(recipientScale.targetPx * 1.45))}px` }}
-                >
-                  <input
-                    type="text"
-                    data-inline-field="recipient"
-                    aria-label="Recipient"
-                    value={payload.recipient}
-                    onFocus={() =>
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "recipient",
-                        caretProgress: 0.22,
-                      })
-                    }
-                    onBlur={handleFieldBlur}
-                    onChange={(e) => {
-                      onUpdatePayload({ recipient: e.target.value });
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "recipient",
-                        caretProgress: 0.22,
-                      });
-                    }}
-                    placeholder="Recipient name"
-                    className="bg-transparent text-center tracking-[0.16em] uppercase text-[#7C6552] placeholder:text-[#7C6552]/45 focus:outline-none"
-                    style={
-                      recipientScale.useInverseScale
-                        ? {
-                            position: "absolute",
-                            top: 0,
-                            left: 0,
-                            width: `${(100 / recipientScale.scale).toFixed(3)}%`,
-                            height: `${(100 / recipientScale.scale).toFixed(3)}%`,
-                            fontSize: "16px",
-                            transform: `scale(${recipientScale.scale})`,
-                            transformOrigin: "top left",
-                          }
-                        : {
-                            width: "100%",
-                            height: "100%",
-                            fontSize: typo.recipient,
-                          }
-                    }
-                  />
-                </div>
-              </label>
-
-              <label className="block shrink-0 rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
-                  Headline
-                </span>
-                <div
-                  className="relative w-full"
-                  style={{ height: `${Math.max(20, Math.ceil(headlineScale.targetPx * 1.4))}px` }}
-                >
-                  <input
-                    type="text"
-                    data-inline-field="headline"
-                    aria-label="Headline"
-                    value={payload.greetingHeadline}
-                    onFocus={() =>
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "headline",
-                        caretProgress: 0.36,
-                      })
-                    }
-                    onBlur={handleFieldBlur}
-                    onChange={(e) => {
-                      onUpdatePayload({ greetingHeadline: e.target.value });
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "headline",
-                        caretProgress: 0.36,
-                      });
-                    }}
-                    placeholder="Card headline"
-                    className="bg-transparent text-center font-normal tracking-wide placeholder:opacity-45 focus:outline-none"
-                    style={
-                      headlineScale.useInverseScale
-                        ? {
-                            position: "absolute",
-                            top: 0,
-                            left: 0,
-                            width: `${(100 / headlineScale.scale).toFixed(3)}%`,
-                            height: `${(100 / headlineScale.scale).toFixed(3)}%`,
-                            color: theme.palette.inkPrimary,
-                            fontSize: "16px",
-                            transform: `scale(${headlineScale.scale})`,
-                            transformOrigin: "top left",
-                          }
-                        : {
-                            width: "100%",
-                            height: "100%",
-                            color: theme.palette.inkPrimary,
-                            fontSize: typo.headline,
-                          }
-                    }
-                  />
-                </div>
-              </label>
-
-              <label className="flex flex-1 min-h-[3.8em] flex-col rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block shrink-0 font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
-                  Message
-                </span>
-                <div className="relative min-h-[2.6em] flex-1 w-full">
-                  <textarea
-                    ref={bodyTextareaRef}
-                    rows={3}
-                    data-inline-field="body"
-                    aria-label="Message"
-                    value={payload.greetingBody}
-                    onFocus={(e) =>
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "body",
-                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
-                      })
-                    }
-                    onClick={(e) =>
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "body",
-                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
-                      })
-                    }
-                    onKeyUp={(e) =>
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "body",
-                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
-                      })
-                    }
-                    onBlur={handleFieldBlur}
-                    onChange={(e) => {
-                      onUpdatePayload({ greetingBody: e.target.value });
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "body",
-                        caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
-                      });
-                    }}
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === "Backspace" &&
-                        e.currentTarget.selectionStart === 0 &&
-                        e.currentTarget.selectionEnd === 0 &&
-                        !payload.greetingBody &&
-                        onBodyBackspaceAtStart
-                      ) {
-                        e.preventDefault();
-                        onBodyBackspaceAtStart();
+              <div
+                className="my-auto flex w-full flex-col items-center"
+                style={{ gap: "2.2cqw" }}
+              >
+                <div className="w-full shrink-0 rounded-md px-1 transition hover:bg-amber-900/[0.04] focus-within:bg-white/45 focus-within:ring-1 focus-within:ring-amber-800/30">
+                  <div
+                    className="relative w-full"
+                    style={{ height: `${Math.max(16, Math.ceil(recipientScale.targetPx * 1.45))}px` }}
+                  >
+                    <input
+                      type="text"
+                      data-inline-field="recipient"
+                      aria-label="Recipient"
+                      value={payload.recipient}
+                      onFocus={() =>
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "recipient",
+                          caretProgress: 0.22,
+                        })
                       }
-                    }}
-                    placeholder="Write your message…"
-                    className="resize-none overflow-y-auto bg-transparent text-center leading-relaxed text-[#4A3B31]/90 placeholder:text-[#4A3B31]/40 focus:outline-none"
-                    style={
-                      bodyScale.useInverseScale
-                        ? {
-                            position: "absolute",
-                            top: 0,
-                            left: 0,
-                            width: `${(100 / bodyScale.scale).toFixed(3)}%`,
-                            height: `${(100 / bodyScale.scale).toFixed(3)}%`,
-                            fontSize: "16px",
-                            lineHeight: 1.625,
-                            transform: `scale(${bodyScale.scale})`,
-                            transformOrigin: "top left",
-                          }
-                        : {
-                            width: "100%",
-                            height: "100%",
-                            fontSize: typo.body,
-                          }
-                    }
-                  />
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        onUpdatePayload({ recipient: e.target.value });
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "recipient",
+                          caretProgress: 0.22,
+                        });
+                      }}
+                      placeholder="Recipient name"
+                      className="bg-transparent text-center tracking-[0.16em] uppercase text-[#7C6552] placeholder:text-[#7C6552]/45 focus:outline-none"
+                      style={
+                        recipientScale.useInverseScale
+                          ? {
+                              position: "absolute",
+                              top: 0,
+                              left: 0,
+                              width: `${(100 / recipientScale.scale).toFixed(3)}%`,
+                              height: `${(100 / recipientScale.scale).toFixed(3)}%`,
+                              fontSize: "16px",
+                              ...(customTextColor ? { color: customTextColor, opacity: 0.85 } : {}),
+                              transform: `scale(${recipientScale.scale})`,
+                              transformOrigin: "top left",
+                            }
+                          : {
+                              width: "100%",
+                              height: "100%",
+                              fontSize: typo.recipient,
+                              ...(customTextColor ? { color: customTextColor, opacity: 0.85 } : {}),
+                            }
+                      }
+                    />
+                  </div>
                 </div>
-              </label>
 
-              <label className="block shrink-0 rounded-lg border border-dashed border-amber-800/35 bg-white/45 px-2 py-1 text-center transition hover:border-amber-800/65 focus-within:border-[#b91c1c] focus-within:bg-white/85 focus-within:ring-2 focus-within:ring-[#b91c1c]/20">
-                <span className="block font-sans text-[8px] font-semibold tracking-[0.14em] uppercase text-[#7C6552]">
-                  Signature
-                </span>
-                <div
-                  className="relative w-full"
-                  style={{ height: `${Math.max(24, Math.ceil(signatureScale.targetPx * 2.8))}px` }}
-                >
-                  <textarea
-                    rows={2}
-                    data-inline-field="signature"
-                    aria-label="Signature"
-                    value={payload.signature}
-                    onFocus={() =>
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "signature",
-                        caretProgress: 0.8,
-                      })
-                    }
-                    onBlur={handleFieldBlur}
-                    onChange={(e) => {
-                      onUpdatePayload({ signature: e.target.value });
-                      onTextFocusChange?.({
-                        side: "right",
-                        field: "signature",
-                        caretProgress: 0.8,
-                      });
-                    }}
-                    placeholder="Signature"
-                    className="resize-none bg-transparent text-center italic text-[#6B5443] placeholder:text-[#6B5443]/40 focus:outline-none"
-                    style={
-                      signatureScale.useInverseScale
-                        ? {
-                            position: "absolute",
-                            top: 0,
-                            left: 0,
-                            width: `${(100 / signatureScale.scale).toFixed(3)}%`,
-                            height: `${(100 / signatureScale.scale).toFixed(3)}%`,
-                            fontSize: "16px",
-                            lineHeight: 1.4,
-                            transform: `scale(${signatureScale.scale})`,
-                            transformOrigin: "top left",
-                          }
-                        : {
-                            width: "100%",
-                            height: "100%",
-                            fontSize: typo.signature,
-                          }
-                    }
-                  />
+                <div className="w-full shrink-0 rounded-md px-1 transition hover:bg-amber-900/[0.04] focus-within:bg-white/45 focus-within:ring-1 focus-within:ring-amber-800/30">
+                  <div
+                    className="relative w-full"
+                    style={{ height: `${Math.max(20, Math.ceil(headlineScale.targetPx * 1.38))}px` }}
+                  >
+                    <input
+                      type="text"
+                      data-inline-field="headline"
+                      aria-label="Headline"
+                      value={payload.greetingHeadline}
+                      onFocus={() =>
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "headline",
+                          caretProgress: 0.36,
+                        })
+                      }
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        onUpdatePayload({ greetingHeadline: e.target.value });
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "headline",
+                          caretProgress: 0.36,
+                        });
+                      }}
+                      placeholder="Card headline"
+                      className="bg-transparent text-center font-normal tracking-wide placeholder:opacity-45 focus:outline-none"
+                      style={
+                        headlineScale.useInverseScale
+                          ? {
+                              position: "absolute",
+                              top: 0,
+                              left: 0,
+                              width: `${(100 / headlineScale.scale).toFixed(3)}%`,
+                              height: `${(100 / headlineScale.scale).toFixed(3)}%`,
+                              color: customTextColor ?? theme.palette.inkPrimary,
+                              fontSize: "16px",
+                              transform: `scale(${headlineScale.scale})`,
+                              transformOrigin: "top left",
+                            }
+                          : {
+                              width: "100%",
+                              height: "100%",
+                              color: customTextColor ?? theme.palette.inkPrimary,
+                              fontSize: typo.headline,
+                            }
+                      }
+                    />
+                  </div>
                 </div>
-              </label>
+
+                <div className="grid w-full shrink-0 rounded-md px-1 transition hover:bg-amber-900/[0.04] focus-within:bg-white/45 focus-within:ring-1 focus-within:ring-amber-800/30">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none invisible whitespace-pre-line break-words text-center leading-relaxed"
+                    style={{
+                      gridArea: "1 / 1",
+                      fontSize: typo.body,
+                      minHeight: "1.65em",
+                      paddingBottom: "0.2em",
+                    }}
+                  >
+                    {(payload.greetingBody || "Write your message…") + "\n"}
+                  </div>
+                  <div className="relative w-full" style={{ gridArea: "1 / 1" }}>
+                    <textarea
+                      ref={bodyTextareaRef}
+                      rows={1}
+                      data-inline-field="body"
+                      aria-label="Message"
+                      value={payload.greetingBody}
+                      onFocus={(e) =>
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "body",
+                          caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                        })
+                      }
+                      onClick={(e) =>
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "body",
+                          caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                        })
+                      }
+                      onKeyUp={(e) =>
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "body",
+                          caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                        })
+                      }
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        onUpdatePayload({ greetingBody: e.target.value });
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "body",
+                          caretProgress: 0.48 + estimateTextareaProgress(e.currentTarget) * 0.26,
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Backspace" &&
+                          e.currentTarget.selectionStart === 0 &&
+                          e.currentTarget.selectionEnd === 0 &&
+                          !payload.greetingBody &&
+                          onBodyBackspaceAtStart
+                        ) {
+                          e.preventDefault();
+                          onBodyBackspaceAtStart();
+                        }
+                      }}
+                      placeholder="Write your message…"
+                      className="resize-none overflow-hidden bg-transparent text-center leading-relaxed text-[#4A3B31]/90 placeholder:text-[#4A3B31]/40 focus:outline-none"
+                      style={
+                        bodyScale.useInverseScale
+                          ? {
+                              position: "absolute",
+                              top: 0,
+                              left: 0,
+                              width: `${(100 / bodyScale.scale).toFixed(3)}%`,
+                              height: `${(100 / bodyScale.scale).toFixed(3)}%`,
+                              fontSize: "16px",
+                              lineHeight: 1.625,
+                              ...(customTextColor ? { color: customTextColor } : {}),
+                              transform: `scale(${bodyScale.scale})`,
+                              transformOrigin: "top left",
+                            }
+                          : {
+                              width: "100%",
+                              height: "100%",
+                              fontSize: typo.body,
+                              ...(customTextColor ? { color: customTextColor } : {}),
+                            }
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="grid w-full shrink-0 rounded-md px-1 pt-0.5 transition hover:bg-amber-900/[0.04] focus-within:bg-white/45 focus-within:ring-1 focus-within:ring-amber-800/30">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none invisible whitespace-pre-line break-words text-center italic leading-snug"
+                    style={{
+                      gridArea: "1 / 1",
+                      fontSize: typo.signature,
+                      minHeight: "1.5em",
+                      paddingBottom: "0.15em",
+                    }}
+                  >
+                    {(payload.signature || "Signature") + "\n"}
+                  </div>
+                  <div className="relative w-full" style={{ gridArea: "1 / 1" }}>
+                    <textarea
+                      rows={1}
+                      data-inline-field="signature"
+                      aria-label="Signature"
+                      value={payload.signature}
+                      onFocus={() =>
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "signature",
+                          caretProgress: 0.8,
+                        })
+                      }
+                      onBlur={handleFieldBlur}
+                      onChange={(e) => {
+                        onUpdatePayload({ signature: e.target.value });
+                        onTextFocusChange?.({
+                          side: "right",
+                          field: "signature",
+                          caretProgress: 0.8,
+                        });
+                      }}
+                      placeholder="Signature"
+                      className="resize-none overflow-hidden bg-transparent text-center italic text-[#6B5443] placeholder:text-[#6B5443]/40 focus:outline-none"
+                      style={
+                        signatureScale.useInverseScale
+                          ? {
+                              position: "absolute",
+                              top: 0,
+                              left: 0,
+                              width: `${(100 / signatureScale.scale).toFixed(3)}%`,
+                              height: `${(100 / signatureScale.scale).toFixed(3)}%`,
+                              fontSize: "16px",
+                              lineHeight: 1.4,
+                              ...(customTextColor ? { color: customTextColor, opacity: 0.9 } : {}),
+                              transform: `scale(${signatureScale.scale})`,
+                              transformOrigin: "top left",
+                            }
+                          : {
+                              width: "100%",
+                              height: "100%",
+                              fontSize: typo.signature,
+                              ...(customTextColor ? { color: customTextColor, opacity: 0.9 } : {}),
+                            }
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           ) : (
             <div
@@ -1225,27 +1244,41 @@ export function PencilCanvas({
               {payload.recipient.trim() ? (
                 <p
                   className="tracking-[0.16em] uppercase text-[#7C6552]"
-                  style={{ fontSize: typo.recipient }}
+                  style={{
+                    fontSize: typo.recipient,
+                    ...(customTextColor ? { color: customTextColor, opacity: 0.82 } : {}),
+                  }}
                 >
                   Dear {payload.recipient.trim()},
                 </p>
               ) : null}
-              <h2
-                className="font-normal tracking-wide"
-                style={{ color: theme.palette.inkPrimary, fontSize: typo.headline }}
-              >
-                {payload.greetingHeadline || theme.defaultGreeting.headline}
-              </h2>
+              {payload.greetingHeadline.trim() ? (
+                <h2
+                  className="font-normal tracking-wide"
+                  style={{
+                    color: customTextColor ?? theme.palette.inkPrimary,
+                    fontSize: typo.headline,
+                  }}
+                >
+                  {payload.greetingHeadline}
+                </h2>
+              ) : null}
               <p
                 className="leading-relaxed text-[#4A3B31]/90 whitespace-pre-line"
-                style={{ fontSize: typo.body }}
+                style={{
+                  fontSize: typo.body,
+                  ...(customTextColor ? { color: customTextColor } : {}),
+                }}
               >
                 {payload.greetingBody}
               </p>
               {payload.signature.trim() ? (
                 <p
                   className="pt-0.5 italic text-[#6B5443] whitespace-pre-line"
-                  style={{ fontSize: typo.signature }}
+                  style={{
+                    fontSize: typo.signature,
+                    ...(customTextColor ? { color: customTextColor, opacity: 0.9 } : {}),
+                  }}
                 >
                   {payload.signature}
                 </p>
@@ -1253,7 +1286,7 @@ export function PencilCanvas({
             </div>
           )}
 
-          <div className="flex items-center gap-2 opacity-60">
+          <div className="flex shrink-0 items-center gap-2 opacity-60">
             <span className="h-[1px] w-7 bg-[#C29B52]" />
             <span className="text-[9px] text-[#B68B42]">✦</span>
             <span className="h-[1px] w-7 bg-[#C29B52]" />

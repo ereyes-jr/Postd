@@ -266,6 +266,29 @@ export function HomeHub() {
                   file occasionally to keep a copy of your work.
                 </p>
               </div>
+
+              {/* Quick 4-Step Workflow Preview */}
+              <div
+                data-splash-workflow="true"
+                className="grid grid-cols-4 gap-1.5 pt-1 text-center text-[10.5px] font-medium text-neutral-600 dark:text-neutral-300"
+              >
+                {[
+                  { n: 1, label: "Envelope" },
+                  { n: 2, label: "Cover" },
+                  { n: 3, label: "Inside" },
+                  { n: 4, label: "Send" },
+                ].map((s) => (
+                  <div
+                    key={s.n}
+                    className="rounded-xl border border-black/8 bg-black/[0.03] px-1.5 py-1.5 dark:border-white/10 dark:bg-white/[0.04]"
+                  >
+                    <span className="mx-auto mb-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-neutral-900 text-[9.5px] font-bold text-white dark:bg-white dark:text-neutral-900">
+                      {s.n}
+                    </span>
+                    <span className="block truncate">{s.label}</span>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">

@@ -110,7 +110,7 @@ function renderFestoonScene(
   <path d="M 18 50 Q 210 132 402 44" fill="none" stroke="#334155" stroke-width="1.8" stroke-linecap="round" />
   <path d="M 32 118 Q 210 176 388 114" fill="none" stroke="#334155" stroke-width="1.4" stroke-linecap="round" opacity="0.85" />
   ${includeStaticBulbs ? renderStaticBulbs(bulbs, litBulbIds) : ""}
-  <text x="210" y="502" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="17" letter-spacing="3.2" fill="#3E2A1E">${escapeXml(
+  <text x="210" y="490" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="17" letter-spacing="3.2" fill="#3E2A1E">${escapeXml(
     entry.frontCopy || entry.title
   )}</text>`;
 }
@@ -172,7 +172,7 @@ function renderSnowParallaxScene(entry: PrivateCatalogEntry, darkPaper: boolean)
         <path d="M 34 -48 L 10 -38 L 16 -24 Z" fill="#FFFFFF" opacity="0.8" />
       </g>
     </g>
-    <text x="210" y="512" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="14" letter-spacing="2.4" fill="#1E3A5F">${escapeXml(
+    <text x="210" y="492" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="14" letter-spacing="2.4" fill="#1E3A5F">${escapeXml(
       entry.frontCopy || "WINTER DELIVERIES"
     )}</text>`;
   }

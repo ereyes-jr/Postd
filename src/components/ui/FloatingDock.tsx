@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   BookOpen,
   BookMarked,
-  Download,
   FileText,
   Globe,
   Link2,
@@ -13,6 +12,8 @@ import {
   MailOpen,
   PenTool,
   RotateCcw,
+  Send,
+  Share2,
   Volume2,
   VolumeX,
   ZoomIn,
@@ -64,12 +65,13 @@ export function FloatingDock({
   const isMostlyOpen = angle >= 90;
   const progressPct = `${Math.round((angle / 180) * 100)}%`;
   const activePosture = angle < 35 ? "closed" : angle < 155 ? "book" : "flat";
+  const hasShareLinkOption = Boolean(onCopyShareLink);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.625rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-2.5 sm:bottom-5 sm:px-3 no-print">
       <div
         data-floating-dock="true"
-        className="pointer-events-auto relative w-full max-w-[460px] rounded-[24px] border border-white/25 bg-white/78 px-3 py-2 shadow-[0_18px_48px_rgba(0,0,0,0.34)] backdrop-blur-2xl sm:rounded-[28px] sm:px-4 sm:py-2.5 dark:border-white/15 dark:bg-neutral-900/78"
+        className="pointer-events-auto relative w-full max-w-[460px] rounded-[24px] border border-white/25 bg-white/78 px-2 py-2 shadow-[0_18px_48px_rgba(0,0,0,0.34)] backdrop-blur-2xl sm:w-fit sm:min-w-[min(calc(100vw-24px),480px)] sm:max-w-[calc(100vw-24px)] sm:rounded-[28px] sm:px-4 sm:py-2.5 dark:border-white/15 dark:bg-neutral-900/78"
       >
         {/* Inline Duo Simulator Posture Presets + Continuous Fold Slider */}
         {!inEnvelope && (
@@ -121,7 +123,7 @@ export function FloatingDock({
 
         {/* Frosted Pill Action Bar */}
         <div
-          className={`flex items-center justify-between gap-0.5 sm:gap-1 ${
+          className={`flex w-full min-w-0 items-center justify-between gap-0.5 sm:gap-1.5 ${
             !inEnvelope ? "border-t border-black/8 pt-2 dark:border-white/10" : ""
           }`}
         >
@@ -130,7 +132,7 @@ export function FloatingDock({
               type="button"
               onClick={onOpenEnvelope}
               disabled={envelopePhase === "turning"}
-              className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
             >
               <MailOpen className="h-3.5 w-3.5" />
               <span>
@@ -145,7 +147,7 @@ export function FloatingDock({
             <button
               type="button"
               onClick={() => onAngleChange(isMostlyOpen ? 0 : 180)}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-neutral-900 px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-sm transition hover:bg-neutral-800 active:scale-[0.98] sm:px-3.5 sm:py-2 sm:text-xs dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-neutral-900 px-2 py-1.5 text-[11px] font-medium text-white shadow-sm transition hover:bg-neutral-800 active:scale-[0.98] min-[360px]:gap-1.5 min-[360px]:px-2.5 sm:px-3.5 sm:py-2 sm:text-xs dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100"
             >
               {isMostlyOpen ? (
                 <BookMarked className="h-3.5 w-3.5" />
@@ -187,7 +189,7 @@ export function FloatingDock({
             </button>
           )}
 
-          {!inEnvelope && isMostlyOpen && onToggleZoom && (
+          {!inEnvelope && (isMostlyOpen || zoomScale > 1.05) && onToggleZoom && (
             <button
               type="button"
               data-preview-zoom-toggle="true"
@@ -234,21 +236,42 @@ export function FloatingDock({
             )}
           </button>
 
-          <div className="relative">
+          {!hideComposeLink && (
+            <Link
+              href={composeHref}
+              data-floating-compose-link="true"
+              aria-label="Edit in Compose"
+              title="Back to Compose"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] min-[440px]:h-auto min-[440px]:w-auto min-[440px]:px-2.5 min-[440px]:py-2 dark:text-neutral-200 dark:hover:bg-white/10"
+            >
+              <PenTool className="h-3.5 w-3.5" />
+              <span className="hidden min-[440px]:inline">Compose</span>
+            </Link>
+          )}
+
+          <div className="relative shrink-0">
             <button
               type="button"
+              data-floating-send-btn="true"
               aria-expanded={exportMenuOpen}
               aria-haspopup="menu"
-              aria-label="Save or share card"
+              aria-label={hasShareLinkOption ? "Send or save card" : "Share or save card"}
               onClick={() => setExportMenuOpen((v) => !v)}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-neutral-700 transition hover:bg-black/5 active:scale-[0.98] min-[440px]:h-auto min-[440px]:w-auto min-[440px]:px-2.5 min-[440px]:py-2 dark:text-neutral-200 dark:hover:bg-white/10"
+              className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-amber-500/18 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-500/28 active:scale-[0.98] min-[360px]:gap-1.5 min-[360px]:px-3 sm:px-3.5 sm:py-2 sm:text-xs dark:text-amber-300"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden min-[440px]:inline">Save</span>
+              {hasShareLinkOption ? (
+                <Send className="h-3.5 w-3.5" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5" />
+              )}
+              <span>{hasShareLinkOption ? "Send" : "Share"}</span>
             </button>
 
             {exportMenuOpen && (
-              <div className="absolute right-0 bottom-12 w-60 rounded-2xl border border-white/30 bg-white/92 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95">
+              <div
+                data-floating-export-menu="true"
+                className="absolute right-0 bottom-12 w-60 max-w-[calc(100vw-24px)] rounded-2xl border border-white/30 bg-white/92 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-neutral-900/95"
+              >
                 {onCopyShareLink && (
                   <button
                     type="button"
@@ -312,19 +335,6 @@ export function FloatingDock({
               </div>
             )}
           </div>
-
-          {!hideComposeLink && (
-            <Link
-              href={composeHref}
-              data-floating-compose-link="true"
-              aria-label="Compose"
-              title="Back to Compose"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/18 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/28 active:scale-[0.98] min-[360px]:h-auto min-[360px]:w-auto min-[360px]:px-2.5 min-[360px]:py-1.5 min-[360px]:text-[11.5px] sm:px-3 sm:py-2 sm:text-xs dark:text-amber-300"
-            >
-              <PenTool className="h-3.5 w-3.5" />
-              <span className="hidden min-[360px]:inline">Compose</span>
-            </Link>
-          )}
         </div>
       </div>
     </div>

@@ -169,8 +169,8 @@ function buildCoverSvg(includeStaticBulbs: boolean, litBulbIds?: string[]): stri
   ${includeStaticBulbs ? renderStaticBulbs(litBulbIds) : ""}
 
   <!-- Subtle editorial cover caption -->
-  <text x="210" y="516" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" letter-spacing="3.5" fill="#4A3525">WARM WINTER WISHES</text>
-  <line x1="168" y1="528" x2="252" y2="528" stroke="url(#gold-foil)" stroke-width="1" opacity="0.8" />
+  <text x="210" y="496" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" letter-spacing="3.5" fill="#4A3525">WARM WINTER WISHES</text>
+  <line x1="168" y1="508" x2="252" y2="508" stroke="url(#gold-foil)" stroke-width="1" opacity="0.8" />
 </svg>`;
 }
 

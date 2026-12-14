@@ -68,7 +68,10 @@ export function SnoopyFrontCover({
     <div
       data-snoopy-front-cover="hanging-lights"
       className={`relative h-full w-full overflow-hidden ${radiusClass} select-none ${shadowClass} paper-grain`}
-      style={{ backgroundColor: theme.palette.paperBg }}
+      style={{
+        backgroundColor: theme.palette.paperBg,
+        containerType: "inline-size",
+      }}
     >
       {/* Local private PNG when present, graceful SVG fallback when absent */}
       {showImage && frontAsset ? (
@@ -99,8 +102,18 @@ export function SnoopyFrontCover({
       />
 
       {recipient?.trim() ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[24px] z-20 flex justify-center">
-          <span className="font-card-serif text-[11px] tracking-[0.18em] uppercase text-[#7C6552]/85">
+        <div
+          data-cover-recipient="true"
+          className="pointer-events-none absolute inset-x-0 bottom-[6.8%] z-20 flex justify-center"
+        >
+          <span
+            className="font-card-serif font-medium tracking-[0.18em] uppercase"
+            style={{
+              fontSize: "3.3cqw",
+              color: theme.palette.inkPrimary,
+              opacity: 0.88,
+            }}
+          >
             For {recipient.trim()}
           </span>
         </div>

@@ -19,6 +19,7 @@ interface AnimationOverlayRouterProps {
   sheenActive: boolean;
   reducedMotion: boolean;
   variantId?: string;
+  skipThemeBulbs?: boolean;
 }
 
 export function AnimationOverlayRouter({
@@ -31,6 +32,7 @@ export function AnimationOverlayRouter({
   sheenActive,
   reducedMotion,
   variantId,
+  skipThemeBulbs = false,
 }: AnimationOverlayRouterProps) {
   const props = theme.interactiveProps ?? {};
   const activeBulbs =
@@ -38,6 +40,7 @@ export function AnimationOverlayRouter({
 
   switch (theme.animationPreset) {
     case "twinkling-bulbs":
+      if (skipThemeBulbs) return null;
       return (
         <TwinklingBulbsOverlay
           bulbs={activeBulbs}

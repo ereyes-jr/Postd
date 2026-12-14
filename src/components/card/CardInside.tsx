@@ -5,6 +5,7 @@ import type { CardTheme } from "@/themes/types";
 import {
   getCardFontStack,
   getCardTypographySizes,
+  resolveCardFontSizePt,
   type CardPayload,
 } from "@/lib/cardState";
 import { InkPlaybackSvg } from "./InkPlaybackSvg";
@@ -27,8 +28,15 @@ export function CardInsideLeft({
   reducedMotion,
   foldCreaseOpacity = 0,
 }: CardInsideLeftProps) {
-  const typo = getCardTypographySizes(payload.textSizeScale);
+  const typo = getCardTypographySizes(
+    resolveCardFontSizePt(payload),
+    payload.textFieldSizesPt,
+  );
   const fontStack = getCardFontStack(payload.fontFamily);
+  const customTextColor =
+    payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? payload.textColorHex
+      : undefined;
   const hasLeftNote = Boolean(payload.leftNote?.trim());
   const leftNoteAlign = payload.leftNoteAlign ?? "left";
 
@@ -47,14 +55,16 @@ export function CardInsideLeft({
       />
 
       {/* Nostalgic postcard keepsake mark */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-5 left-5 z-0 rounded-md border border-dashed border-[#B68B42]/45 px-2 py-1 text-center opacity-35"
-      >
-        <span className="block font-card-serif text-[8px] tracking-[0.2em] uppercase text-[#7C6552]">
-          ✦ Sent With Warmth
-        </span>
-      </div>
+      {!hasLeftNote && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-5 left-5 z-0 rounded-md border border-dashed border-[#B68B42]/45 px-2 py-1 text-center opacity-35"
+        >
+          <span className="block font-card-serif text-[8px] tracking-[0.2em] uppercase text-[#7C6552]">
+            ✦ Sent With Warmth
+          </span>
+        </div>
+      )}
 
       {hasLeftNote && (
         <div
@@ -69,6 +79,7 @@ export function CardInsideLeft({
               fontSize: typo.leftNote,
               lineHeight: 1.6,
               textAlign: leftNoteAlign,
+              ...(customTextColor ? { color: customTextColor } : {}),
             }}
           >
             {payload.leftNote}
@@ -139,8 +150,15 @@ export function CardInsideRight({
   const hasGiftSlot =
     theme.animationPreset === "pocket-reveal" ||
     Boolean(theme.interactiveProps?.hasDigitalGiftSlot);
-  const typo = getCardTypographySizes(payload.textSizeScale);
+  const typo = getCardTypographySizes(
+    resolveCardFontSizePt(payload),
+    payload.textFieldSizesPt,
+  );
   const fontStack = getCardFontStack(payload.fontFamily);
+  const customTextColor =
+    payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? payload.textColorHex
+      : undefined;
 
   return (
     <div
@@ -168,39 +186,50 @@ export function CardInsideRight({
             alt=""
             onError={() => setFailedUrl(insideAsset)}
             draggable={false}
-            className="pointer-events-none max-h-[14cqw] w-[76%] max-w-[240px] object-contain"
+            className="pointer-events-none shrink-0 max-h-[14cqw] w-[76%] max-w-[240px] object-contain"
           />
         ) : (
           <div
-            className="pointer-events-none w-[76%] max-w-[240px] [&>svg]:h-auto [&>svg]:w-full"
+            className="pointer-events-none shrink-0 w-[76%] max-w-[240px] [&>svg]:h-auto [&>svg]:w-full"
             dangerouslySetInnerHTML={{ __html: motifMarkup }}
           />
         )}
 
         {/* Greeting typography matched 1:1 with Compose */}
         <div
-          className="my-auto flex w-full max-w-[82%] flex-col items-center"
+          className="my-auto flex w-full max-w-[82%] min-h-0 flex-1 flex-col items-center justify-center overflow-hidden"
           style={{ fontFamily: fontStack, gap: "2.2cqw" }}
         >
           {payload.recipient.trim() ? (
             <p
               className="tracking-[0.16em] uppercase text-[#7C6552]"
-              style={{ fontSize: typo.recipient }}
+              style={{
+                fontSize: typo.recipient,
+                ...(customTextColor ? { color: customTextColor, opacity: 0.82 } : {}),
+              }}
             >
               Dear {payload.recipient.trim()},
             </p>
           ) : null}
 
-          <h2
-            className="font-normal tracking-wide"
-            style={{ color: theme.palette.inkPrimary, fontSize: typo.headline }}
-          >
-            {payload.greetingHeadline || theme.defaultGreeting.headline}
-          </h2>
+          {payload.greetingHeadline.trim() ? (
+            <h2
+              className="font-normal tracking-wide"
+              style={{
+                color: customTextColor ?? theme.palette.inkPrimary,
+                fontSize: typo.headline,
+              }}
+            >
+              {payload.greetingHeadline}
+            </h2>
+          ) : null}
 
           <p
             className="leading-relaxed text-[#4A3B31]/90 whitespace-pre-line"
-            style={{ fontSize: typo.body }}
+            style={{
+              fontSize: typo.body,
+              ...(customTextColor ? { color: customTextColor } : {}),
+            }}
           >
             {payload.greetingBody}
           </p>
@@ -208,7 +237,10 @@ export function CardInsideRight({
           {payload.signature.trim() ? (
             <p
               className="pt-0.5 italic text-[#6B5443] whitespace-pre-line"
-              style={{ fontSize: typo.signature }}
+              style={{
+                fontSize: typo.signature,
+                ...(customTextColor ? { color: customTextColor, opacity: 0.9 } : {}),
+              }}
             >
               {payload.signature}
             </p>
@@ -223,7 +255,7 @@ export function CardInsideRight({
           )}
         </div>
 
-        <div className="flex items-center gap-2 opacity-60">
+        <div className="flex shrink-0 items-center gap-2 opacity-60">
           <span className="h-[1px] w-8 bg-[#C29B52]" />
           <span className="text-[10px] text-[#B68B42]">✦</span>
           <span className="h-[1px] w-8 bg-[#C29B52]" />

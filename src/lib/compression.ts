@@ -1,19 +1,40 @@
 import LZString from "lz-string";
 import { normalizeMusicTrackId, type MusicLoopMode, type MusicPlaybackSettings } from "@/lib/music";
-import { VALID_ENVELOPE_THEMES, type EnvelopeThemeId } from "@/lib/envelopes";
+import {
+  VALID_ENVELOPE_THEMES,
+  VALID_WAX_SEAL_ICONS,
+  type EnvelopeThemeId,
+  type WaxSealIconId,
+} from "@/lib/envelopes";
 import type { LightBulbSpec } from "@/themes/types";
-import type {
-  CardFontId,
-  CardPayload,
-  CardTextSizeScale,
-  CustomHandwritingFontEmbed,
-  GiftCardInsert,
-  InkStroke,
-  InkTool,
-  PlacedSticker,
-  StickerSurface,
-  StrokePoint,
+import {
+  CARD_FIELD_FONT_LIMITS,
+  DEFAULT_CARD_FONT_SIZE_PT,
+  MAX_CARD_FONT_SIZE_PT,
+  MIN_CARD_FONT_SIZE_PT,
+  type CardFontId,
+  type CardPayload,
+  type CardTextFieldKey,
+  type CardTextSizeScale,
+  type CoverFilterPreset,
+  type CoverImageAdjustments,
+  type CoverTextOverlay,
+  type CustomHandwritingFontEmbed,
+  type GiftCardInsert,
+  type InkStroke,
+  type InkTool,
+  type PlacedSticker,
+  type StickerSurface,
+  type StrokePoint,
 } from "./cardState";
+
+const VALID_COVER_FILTERS = new Set<CoverFilterPreset>([
+  "none",
+  "warm",
+  "cool",
+  "vintage",
+  "bw",
+]);
 
 const VALID_CARD_FONTS = new Set<CardFontId>([
   "sf-serif",
@@ -83,6 +104,9 @@ interface CompactCardPayload {
   v: 1;
   t: string;
   et?: string;
+  ec?: string;
+  sc?: string;
+  si?: string;
   vi?: string;
   gs?: string;
   cb?: CompactBulb[];
@@ -98,6 +122,11 @@ interface CompactCardPayload {
   ln?: string;
   la?: "l" | "c";
   ts?: "sm" | "lg";
+  tp?: number;
+  tfs?: [number | null, number | null, number | null, number | null, number | null];
+  tc?: string;
+  ca?: [number, number, number, number, number, number, string?];
+  ct?: [string, number?, string?, number?, string?];
   ff?: string;
   cf?: [string, string];
   l: CompactStroke[];
@@ -306,6 +335,15 @@ export function encodeCardToHash(payload: CardPayload): string {
     ...(payload.envelopeThemeId && payload.envelopeThemeId !== "match"
       ? { et: payload.envelopeThemeId }
       : {}),
+    ...(payload.envelopeColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.envelopeColorHex)
+      ? { ec: payload.envelopeColorHex.toUpperCase() }
+      : {}),
+    ...(payload.waxSealColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.waxSealColorHex)
+      ? { sc: payload.waxSealColorHex.toUpperCase() }
+      : {}),
+    ...(payload.waxSealIcon && payload.waxSealIcon !== "star"
+      ? { si: payload.waxSealIcon }
+      : {}),
     ...(payload.variantId ? { vi: payload.variantId } : {}),
     ...(payload.giftSlotText ? { gs: payload.giftSlotText } : {}),
     ...(packedBulbs ? { cb: packedBulbs } : {}),
@@ -322,6 +360,61 @@ export function encodeCardToHash(payload: CardPayload): string {
     ...(payload.leftNoteAlign === "center" ? { la: "c" as const } : {}),
     ...(payload.textSizeScale && payload.textSizeScale !== "md"
       ? { ts: payload.textSizeScale }
+      : {}),
+    ...(typeof payload.textFontSizePt === "number" &&
+    payload.textFontSizePt !== DEFAULT_CARD_FONT_SIZE_PT
+      ? {
+          tp: Math.round(
+            Math.max(MIN_CARD_FONT_SIZE_PT, Math.min(MAX_CARD_FONT_SIZE_PT, payload.textFontSizePt)),
+          ),
+        }
+      : {}),
+    ...(() => {
+      const f = payload.textFieldSizesPt;
+      if (!f) return {};
+      const keys: CardTextFieldKey[] = [
+        "left-note",
+        "recipient",
+        "headline",
+        "body",
+        "signature",
+      ];
+      const packed = keys.map((k) => {
+        const v = f[k];
+        if (typeof v !== "number" || !Number.isFinite(v)) return null;
+        const lim = CARD_FIELD_FONT_LIMITS[k];
+        return Math.round(Math.max(lim.minPt, Math.min(lim.maxPt, v)));
+      }) as [number | null, number | null, number | null, number | null, number | null];
+      return packed.some((v) => v !== null) ? { tfs: packed } : {};
+    })(),
+    ...(payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? { tc: payload.textColorHex.toUpperCase() }
+      : {}),
+    ...(payload.coverAdjustments
+      ? {
+          ca: [
+            Math.round((payload.coverAdjustments.zoom ?? 1) * 100) / 100,
+            Math.round(payload.coverAdjustments.offsetX ?? 0),
+            Math.round(payload.coverAdjustments.offsetY ?? 0),
+            Math.round(payload.coverAdjustments.brightness ?? 100),
+            Math.round(payload.coverAdjustments.contrast ?? 100),
+            Math.round(payload.coverAdjustments.saturate ?? 100),
+            ...(payload.coverAdjustments.filter && payload.coverAdjustments.filter !== "none"
+              ? [payload.coverAdjustments.filter]
+              : []),
+          ] as [number, number, number, number, number, number, string?],
+        }
+      : {}),
+    ...(payload.coverText?.text?.trim()
+      ? {
+          ct: [
+            payload.coverText.text,
+            payload.coverText.yPct ?? 78,
+            payload.coverText.color ?? "#FFFFFF",
+            payload.coverText.fontSizePt ?? 20,
+            payload.coverText.backdrop ?? "shadow",
+          ] as [string, number?, string?, number?, string?],
+        }
       : {}),
     ...(payload.fontFamily && payload.fontFamily !== "sf-serif"
       ? { ff: payload.fontFamily }
@@ -434,8 +527,92 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
         ? (parsed.et as EnvelopeThemeId)
         : undefined;
 
+    const envelopeColorHex: string | undefined =
+      typeof parsed.ec === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.ec)
+        ? parsed.ec.toUpperCase()
+        : undefined;
+
+    const waxSealColorHex: string | undefined =
+      typeof parsed.sc === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.sc)
+        ? parsed.sc.toUpperCase()
+        : undefined;
+
+    const waxSealIcon: WaxSealIconId | undefined =
+      typeof parsed.si === "string" && VALID_WAX_SEAL_ICONS.has(parsed.si as WaxSealIconId)
+        ? (parsed.si as WaxSealIconId)
+        : undefined;
+
+    const textColorHex: string | undefined =
+      typeof parsed.tc === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.tc)
+        ? parsed.tc.toUpperCase()
+        : undefined;
+
     const textSizeScale: CardTextSizeScale | undefined =
       parsed.ts === "sm" || parsed.ts === "lg" ? parsed.ts : undefined;
+
+    const textFontSizePt: number | undefined =
+      typeof parsed.tp === "number" && Number.isFinite(parsed.tp)
+        ? Math.round(Math.max(MIN_CARD_FONT_SIZE_PT, Math.min(MAX_CARD_FONT_SIZE_PT, parsed.tp)))
+        : undefined;
+
+    const textFieldSizesPt: Partial<Record<CardTextFieldKey, number>> | undefined = (() => {
+      if (!Array.isArray(parsed.tfs)) return undefined;
+      const keys: CardTextFieldKey[] = [
+        "left-note",
+        "recipient",
+        "headline",
+        "body",
+        "signature",
+      ];
+      const out: Partial<Record<CardTextFieldKey, number>> = {};
+      keys.forEach((k, idx) => {
+        const raw = parsed.tfs?.[idx];
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          const lim = CARD_FIELD_FONT_LIMITS[k];
+          out[k] = Math.round(Math.max(lim.minPt, Math.min(lim.maxPt, raw)));
+        }
+      });
+      return Object.keys(out).length > 0 ? out : undefined;
+    })();
+
+    const coverAdjustments: CoverImageAdjustments | undefined =
+      Array.isArray(parsed.ca) && parsed.ca.length >= 6
+        ? {
+            zoom: Math.max(1, Math.min(2.2, Number(parsed.ca[0]) || 1)),
+            offsetX: Math.max(-40, Math.min(40, Number(parsed.ca[1]) || 0)),
+            offsetY: Math.max(-40, Math.min(40, Number(parsed.ca[2]) || 0)),
+            brightness: Math.max(50, Math.min(160, Number(parsed.ca[3]) || 100)),
+            contrast: Math.max(50, Math.min(160, Number(parsed.ca[4]) || 100)),
+            saturate: Math.max(0, Math.min(180, Number(parsed.ca[5]) ?? 100)),
+            ...(typeof parsed.ca[6] === "string" &&
+            VALID_COVER_FILTERS.has(parsed.ca[6] as CoverFilterPreset)
+              ? { filter: parsed.ca[6] as CoverFilterPreset }
+              : {}),
+          }
+        : undefined;
+
+    const coverText: CoverTextOverlay | undefined =
+      Array.isArray(parsed.ct) && typeof parsed.ct[0] === "string" && parsed.ct[0].trim()
+        ? {
+            text: parsed.ct[0],
+            yPct:
+              typeof parsed.ct[1] === "number" && Number.isFinite(parsed.ct[1])
+                ? Math.max(12, Math.min(90, parsed.ct[1]))
+                : 78,
+            color:
+              typeof parsed.ct[2] === "string" && /^#[0-9A-Fa-f]{3,8}$/.test(parsed.ct[2])
+                ? parsed.ct[2]
+                : "#FFFFFF",
+            fontSizePt:
+              typeof parsed.ct[3] === "number" && Number.isFinite(parsed.ct[3])
+                ? Math.max(12, Math.min(36, Math.round(parsed.ct[3])))
+                : 20,
+            backdrop:
+              parsed.ct[4] === "none" || parsed.ct[4] === "glass" || parsed.ct[4] === "shadow"
+                ? parsed.ct[4]
+                : "shadow",
+          }
+        : undefined;
 
     const customFont: CustomHandwritingFontEmbed | undefined =
       Array.isArray(parsed.cf) &&
@@ -450,8 +627,13 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
       v: 1,
       themeId: typeof parsed.t === "string" && parsed.t ? parsed.t : "default",
       ...(envelopeThemeId ? { envelopeThemeId } : {}),
+      ...(envelopeColorHex ? { envelopeColorHex } : {}),
+      ...(waxSealColorHex ? { waxSealColorHex } : {}),
+      ...(waxSealIcon ? { waxSealIcon } : {}),
       ...(typeof parsed.vi === "string" && parsed.vi ? { variantId: parsed.vi } : {}),
       ...(typeof parsed.gs === "string" && parsed.gs ? { giftSlotText: parsed.gs } : {}),
+      ...(coverAdjustments ? { coverAdjustments } : {}),
+      ...(coverText ? { coverText } : {}),
       ...(customBulbs ? { customBulbs } : {}),
       ...(normalizedTrack ? { musicTrackId: normalizedTrack } : {}),
       ...(customYoutube ? { customYoutube } : {}),
@@ -461,6 +643,9 @@ export function decodeCardFromHash(hash: string): CardPayload | null {
       ...(typeof parsed.ln === "string" && parsed.ln ? { leftNote: parsed.ln } : {}),
       ...(parsed.la === "c" ? { leftNoteAlign: "center" as const } : {}),
       ...(textSizeScale ? { textSizeScale } : {}),
+      ...(textFontSizePt ? { textFontSizePt } : {}),
+      ...(textFieldSizesPt ? { textFieldSizesPt } : {}),
+      ...(textColorHex ? { textColorHex } : {}),
       ...(fontFamily ? { fontFamily } : {}),
       ...(customFont ? { customFont } : {}),
       recipient: typeof parsed.r === "string" ? parsed.r : "",

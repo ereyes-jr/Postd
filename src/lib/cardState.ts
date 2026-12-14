@@ -5,7 +5,7 @@ import {
   type MusicPlaybackSettings,
   type MusicTrackId,
 } from "@/lib/music";
-import type { EnvelopeThemeId } from "@/lib/envelopes";
+import type { EnvelopeThemeId, WaxSealIconId } from "@/lib/envelopes";
 
 export interface GiftCardInsert {
   brand: string;
@@ -38,6 +38,77 @@ export type CardPanelSide = "left" | "right";
 export const CUSTOM_HANDWRITING_FONT_FAMILY = "PostdCustomHandwriting";
 
 export type CardTextSizeScale = "sm" | "md" | "lg";
+
+export const DEFAULT_CARD_FONT_SIZE_PT = 12;
+export const MIN_CARD_FONT_SIZE_PT = 9;
+export const MAX_CARD_FONT_SIZE_PT = 20;
+
+export type CoverFilterPreset = "none" | "warm" | "cool" | "vintage" | "bw";
+
+export interface CoverImageAdjustments {
+  zoom?: number;
+  offsetX?: number;
+  offsetY?: number;
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  filter?: CoverFilterPreset;
+}
+
+export interface CoverTextOverlay {
+  text: string;
+  yPct?: number;
+  color?: string;
+  fontSizePt?: number;
+  backdrop?: "none" | "glass" | "shadow";
+}
+
+export function buildCoverImageFilterCss(
+  adj?: CoverImageAdjustments,
+): string | undefined {
+  if (!adj) return undefined;
+  const parts: string[] = [];
+  if (typeof adj.brightness === "number" && adj.brightness !== 100) {
+    parts.push(`brightness(${Math.max(50, Math.min(160, adj.brightness))}%)`);
+  }
+  if (typeof adj.contrast === "number" && adj.contrast !== 100) {
+    parts.push(`contrast(${Math.max(50, Math.min(160, adj.contrast))}%)`);
+  }
+  if (typeof adj.saturate === "number" && adj.saturate !== 100) {
+    parts.push(`saturate(${Math.max(0, Math.min(180, adj.saturate))}%)`);
+  }
+  switch (adj.filter) {
+    case "warm":
+      parts.push("sepia(24%) saturate(112%)");
+      break;
+    case "cool":
+      parts.push("hue-rotate(-8deg) saturate(95%) brightness(102%)");
+      break;
+    case "vintage":
+      parts.push("sepia(45%) contrast(92%) brightness(98%)");
+      break;
+    case "bw":
+      parts.push("grayscale(100%) contrast(108%)");
+      break;
+    default:
+      break;
+  }
+  return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
+export function buildCoverImageTransformCss(
+  adj?: CoverImageAdjustments,
+): string | undefined {
+  if (!adj) return undefined;
+  const zoom = typeof adj.zoom === "number" ? Math.max(1, Math.min(2.2, adj.zoom)) : 1;
+  const maxPan = Math.max(0, (zoom - 1) * 50);
+  const offsetX =
+    typeof adj.offsetX === "number" ? Math.max(-maxPan, Math.min(maxPan, adj.offsetX)) : 0;
+  const offsetY =
+    typeof adj.offsetY === "number" ? Math.max(-maxPan, Math.min(maxPan, adj.offsetY)) : 0;
+  if (zoom === 1 && offsetX === 0 && offsetY === 0) return undefined;
+  return `translate(${offsetX}%, ${offsetY}%) scale(${zoom})`;
+}
 
 export interface CustomHandwritingFontEmbed {
   name: string;
@@ -123,24 +194,169 @@ export function getCardFontStack(fontId?: CardFontId): string {
   );
 }
 
+export type CardTextFieldKey =
+  | "left-note"
+  | "recipient"
+  | "headline"
+  | "body"
+  | "signature";
+
+export const CARD_FIELD_FONT_LIMITS: Record<
+  CardTextFieldKey,
+  { defaultPt: number; minPt: number; maxPt: number; label: string }
+> = {
+  "left-note": { defaultPt: 12, minPt: 8, maxPt: 22, label: "Letter" },
+  recipient: { defaultPt: 9, minPt: 7, maxPt: 16, label: "Recipient" },
+  headline: { defaultPt: 18, minPt: 10, maxPt: 28, label: "Headline" },
+  body: { defaultPt: 12, minPt: 8, maxPt: 22, label: "Message" },
+  signature: { defaultPt: 12, minPt: 8, maxPt: 22, label: "Signature" },
+};
+
+export function resolveCardFontSizePt(
+  payload: Pick<CardPayload, "textFontSizePt" | "textSizeScale">,
+): number {
+  if (
+    typeof payload.textFontSizePt === "number" &&
+    Number.isFinite(payload.textFontSizePt)
+  ) {
+    return Math.round(
+      Math.max(MIN_CARD_FONT_SIZE_PT, Math.min(MAX_CARD_FONT_SIZE_PT, payload.textFontSizePt)),
+    );
+  }
+  if (payload.textSizeScale === "sm") return 10;
+  if (payload.textSizeScale === "lg") return 14;
+  return DEFAULT_CARD_FONT_SIZE_PT;
+}
+
+export function resolveFieldFontSizePt(
+  payload: Pick<CardPayload, "textFontSizePt" | "textSizeScale" | "textFieldSizesPt">,
+  field: CardTextFieldKey,
+): number {
+  const limits = CARD_FIELD_FONT_LIMITS[field];
+  const override = payload.textFieldSizesPt?.[field];
+  if (typeof override === "number" && Number.isFinite(override)) {
+    return Math.round(Math.max(limits.minPt, Math.min(limits.maxPt, override)));
+  }
+  const baseFactor = resolveCardFontSizePt(payload) / DEFAULT_CARD_FONT_SIZE_PT;
+  return Math.round(
+    Math.max(limits.minPt, Math.min(limits.maxPt, limits.defaultPt * baseFactor)),
+  );
+}
+
+export function getCardTypographyCqw(
+  scaleOrPt: CardTextSizeScale | number = "md",
+  fieldSizes?: Partial<Record<CardTextFieldKey, number>>,
+): {
+  recipient: number;
+  headline: number;
+  body: number;
+  signature: number;
+  leftNote: number;
+} {
+  const factor =
+    typeof scaleOrPt === "number"
+      ? Math.max(MIN_CARD_FONT_SIZE_PT, Math.min(MAX_CARD_FONT_SIZE_PT, scaleOrPt)) /
+        DEFAULT_CARD_FONT_SIZE_PT
+      : scaleOrPt === "sm"
+        ? 0.86
+        : scaleOrPt === "lg"
+          ? 1.18
+          : 1;
+
+  const customPtToCqw = (field: CardTextFieldKey, fallbackCqw: number) => {
+    const val = fieldSizes?.[field];
+    if (typeof val !== "number" || !Number.isFinite(val)) return fallbackCqw;
+    const limits = CARD_FIELD_FONT_LIMITS[field];
+    const clamped = Math.max(limits.minPt, Math.min(limits.maxPt, val));
+    return clamped * 0.34;
+  };
+
+  return {
+    recipient: customPtToCqw("recipient", 3.0 * factor),
+    headline: customPtToCqw("headline", 6.0 * factor),
+    body: customPtToCqw("body", 3.85 * factor),
+    signature: customPtToCqw("signature", 3.85 * factor),
+    leftNote: customPtToCqw("left-note", 4.15 * factor),
+  };
+}
+
 /**
  * Container-query proportional typography sizes (`cqw`) so text matches 1:1
  * between Compose Studio (whether Full Spread, Single Page, or zoomed) and 3D Preview.
  */
-export function getCardTypographySizes(scale: CardTextSizeScale = "md"): {
+export function getCardTypographySizes(
+  scaleOrPt: CardTextSizeScale | number = "md",
+  fieldSizes?: Partial<Record<CardTextFieldKey, number>>,
+): {
   recipient: string;
   headline: string;
   body: string;
   signature: string;
   leftNote: string;
 } {
-  const factor = scale === "sm" ? 0.86 : scale === "lg" ? 1.18 : 1;
+  const cqw = getCardTypographyCqw(scaleOrPt, fieldSizes);
   return {
-    recipient: `${(3.0 * factor).toFixed(2)}cqw`,
-    headline: `${(6.0 * factor).toFixed(2)}cqw`,
-    body: `${(3.85 * factor).toFixed(2)}cqw`,
-    signature: `${(3.85 * factor).toFixed(2)}cqw`,
-    leftNote: `${(4.15 * factor).toFixed(2)}cqw`,
+    recipient: `${cqw.recipient.toFixed(2)}cqw`,
+    headline: `${cqw.headline.toFixed(2)}cqw`,
+    body: `${cqw.body.toFixed(2)}cqw`,
+    signature: `${cqw.signature.toFixed(2)}cqw`,
+    leftNote: `${cqw.leftNote.toFixed(2)}cqw`,
+  };
+}
+
+export const INSIDE_TEXT_COLORS = [
+  "#2D2620",
+  "#4A3B31",
+  "#9E1F28",
+  "#1B4D3E",
+  "#1E3A8A",
+  "#6D28D9",
+  "#9A6B2F",
+] as const;
+
+export const COVER_TEXT_COLORS = [
+  "#FFFFFF",
+  "#FEF3C7",
+  "#1F2937",
+  "#E11D48",
+  "#D4AF37",
+  "#1E3A8A",
+] as const;
+
+export function isLightHexColor(hex?: string): boolean {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return true;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 >= 0.55;
+}
+
+export function getCoverTextGlassCss(textColorHex?: string): {
+  background: string;
+  border: string;
+  backdropFilter: string;
+  boxShadow: string;
+  textShadow: string;
+} {
+  if (isLightHexColor(textColorHex)) {
+    return {
+      background:
+        "linear-gradient(135deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.14) 50%, rgba(18, 22, 32, 0.26) 100%)",
+      border: "1px solid rgba(255, 255, 255, 0.54)",
+      backdropFilter: "blur(14px) saturate(180%) brightness(1.04)",
+      boxShadow:
+        "0 8px 24px rgba(0, 0, 0, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.70), inset 0 -1px 0 rgba(255, 255, 255, 0.18)",
+      textShadow: "0 1px 4px rgba(0, 0, 0, 0.32)",
+    };
+  }
+  return {
+    background:
+      "linear-gradient(135deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.36) 55%, rgba(255, 255, 255, 0.48) 100%)",
+    border: "1px solid rgba(255, 255, 255, 0.80)",
+    backdropFilter: "blur(16px) saturate(185%)",
+    boxShadow:
+      "0 8px 24px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(255, 255, 255, 0.35)",
+    textShadow: "0 1px 0 rgba(255, 255, 255, 0.45)",
   };
 }
 
@@ -250,9 +466,14 @@ export interface CardPayload {
   v: 1;
   themeId: string;
   envelopeThemeId?: EnvelopeThemeId;
+  envelopeColorHex?: string;
+  waxSealColorHex?: string;
+  waxSealIcon?: WaxSealIconId;
   variantId?: string;
   giftSlotText?: string;
   customCoverDataUrl?: string;
+  coverAdjustments?: CoverImageAdjustments;
+  coverText?: CoverTextOverlay;
   customBulbs?: LightBulbSpec[];
   musicTrackId?: MusicTrackId;
   customYoutube?: CustomYoutubeInput;
@@ -267,6 +488,9 @@ export interface CardPayload {
   leftNote?: string;
   leftNoteAlign?: "left" | "center";
   textSizeScale?: CardTextSizeScale;
+  textFontSizePt?: number;
+  textFieldSizesPt?: Partial<Record<CardTextFieldKey, number>>;
+  textColorHex?: string;
   fontFamily?: CardFontId;
   customFont?: CustomHandwritingFontEmbed;
   customFontDraft?: {

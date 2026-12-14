@@ -1,5 +1,9 @@
 import type { CardTheme } from "@/themes/types";
-import { resolveEnvelopeSpec } from "@/lib/envelopes";
+import {
+  buildWaxSealAppearance,
+  resolveEnvelopeSpec,
+  resolveWaxSealGlyph,
+} from "@/lib/envelopes";
 import { parseAspectRatio } from "@/lib/themes";
 import {
   DEFAULT_MUSIC_TRACK_ID,
@@ -11,8 +15,13 @@ import {
   CARD_VIEWBOX_HEIGHT,
   CARD_VIEWBOX_WIDTH,
   CUSTOM_HANDWRITING_FONT_FAMILY,
+  buildCoverImageFilterCss,
+  buildCoverImageTransformCss,
   getCardFontStack,
   getCardTypographySizes,
+  getCoverTextGlassCss,
+  isLightHexColor,
+  resolveCardFontSizePt,
   type CardPayload,
   type InkStroke,
   type PlacedSticker,
@@ -239,19 +248,32 @@ export function buildOfflineHtmlString(
   litBulbIds?: string[],
   audioOptions?: ExportHtmlAudioOptions,
 ): string {
+  const customCoverFilter = payload.customCoverDataUrl
+    ? buildCoverImageFilterCss(payload.coverAdjustments)
+    : undefined;
+  const customCoverTransform = payload.customCoverDataUrl
+    ? buildCoverImageTransformCss(payload.coverAdjustments)
+    : undefined;
+  const customCoverImgStyle = [
+    "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;",
+    customCoverFilter ? `filter:${escapeHtml(customCoverFilter)};` : "",
+    customCoverTransform ? `transform:${escapeHtml(customCoverTransform)};` : "",
+  ].join("");
   const coverBaseMarkup =
     payload.customCoverDataUrl && payload.customCoverDataUrl.startsWith("data:image/")
       ? `<img src="${escapeHtml(
           payload.customCoverDataUrl
-        )}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;" />`
+        )}" alt="" style="${customCoverImgStyle}" />`
       : theme.renderCoverBaseSvg();
   const backCoverSvg = theme.renderBackCoverSvg();
   const motifSvg = theme.renderInsideRightMotifSvg();
   const aspect = parseAspectRatio(theme.aspectRatio);
   const cardFontStack = getCardFontStack(payload.fontFamily);
-  const activeBulbs =
-    payload.customBulbs && payload.customBulbs.length > 0
-      ? payload.customBulbs
+  const hasManualBulbs = Boolean(payload.customBulbs && payload.customBulbs.length > 0);
+  const activeBulbs = hasManualBulbs
+    ? payload.customBulbs!
+    : payload.customCoverDataUrl
+      ? []
       : theme.bulbs;
   const litSet = new Set(litBulbIds ?? activeBulbs.map((b) => b.id));
 
@@ -289,21 +311,47 @@ export function buildOfflineHtmlString(
     ? `<p class="recipient-tag">Dear ${escapeHtml(payload.recipient.trim())},</p>`
     : "";
   const coverRecipientHtml = payload.recipient.trim()
-    ? `<div class="cover-recipient">For ${escapeHtml(payload.recipient.trim())}</div>`
+    ? `<div class="cover-recipient"><span class="${
+        payload.customCoverDataUrl ? "cover-recipient-pill" : ""
+      }">For ${escapeHtml(payload.recipient.trim())}</span></div>`
     : "";
-  const headlineHtml = escapeHtml(
-    payload.greetingHeadline || theme.defaultGreeting.headline
-  );
+  const coverTextObj = payload.coverText?.text?.trim() ? payload.coverText : null;
+  const coverTextHtml = coverTextObj
+    ? `<div style="position:absolute;left:6%;right:6%;top:${Math.max(
+        12,
+        Math.min(90, coverTextObj.yPct ?? 78)
+      )}%;transform:translateY(-50%);z-index:20;display:flex;justify-content:center;text-align:center;pointer-events:none;"><span style="font-family:${cardFontStack};color:${escapeHtml(
+        coverTextObj.color ?? "#FFFFFF"
+      )};font-size:${((coverTextObj.fontSizePt ?? 20) * 0.34).toFixed(
+        2
+      )}cqw;line-height:1.2;white-space:pre-line;word-break:break-word;${(() => {
+        if (coverTextObj.backdrop === "glass") {
+          const glass = getCoverTextGlassCss(coverTextObj.color);
+          return `border-radius:16px;padding:6px 14px;background:${glass.background};border:${glass.border};backdrop-filter:${glass.backdropFilter};-webkit-backdrop-filter:${glass.backdropFilter};box-shadow:${glass.boxShadow};text-shadow:${glass.textShadow};`;
+        }
+        return coverTextObj.backdrop !== "none"
+          ? "text-shadow:0 2px 10px rgba(0,0,0,0.55);"
+          : "";
+      })()}">${escapeHtml(coverTextObj.text)}</span></div>`
+    : "";
+  const headlineHtml = payload.greetingHeadline.trim()
+    ? `<h2 class="headline">${escapeHtml(payload.greetingHeadline)}</h2>`
+    : "";
   const bodyHtml = escapeHtml(payload.greetingBody).replace(/\n/g, "<br/>");
   const signatureHtml = payload.signature.trim()
     ? `<p class="signature">${escapeHtml(payload.signature).replace(/\n/g, "<br/>")}</p>`
     : "";
-  const leftNoteHtml = payload.leftNote?.trim()
+  const hasLeftNote = Boolean(payload.leftNote?.trim());
+  const leftNoteHtml = hasLeftNote
     ? `<div class="left-note-wrap"><p class="left-note">${escapeHtml(
-        payload.leftNote
+        payload.leftNote ?? ""
       ).replace(/\n/g, "<br/>")}</p></div>`
     : "";
-  const typo = getCardTypographySizes(payload.textSizeScale);
+  const resolvedFontPt = resolveCardFontSizePt(payload);
+  const typo = getCardTypographySizes(
+    resolvedFontPt,
+    payload.textFieldSizesPt,
+  );
   const safeCustomTtf =
     payload.customFont?.ttfBase64 && /^[A-Za-z0-9+/=]+$/.test(payload.customFont.ttfBase64)
       ? payload.customFont.ttfBase64
@@ -317,7 +365,20 @@ export function buildOfflineHtmlString(
     : "Postd — Digital Keepsake";
   const exportTrack = resolveExportTrackConfig(payload, audioOptions);
   const trackJson = JSON.stringify(exportTrack).replace(/</g, "\\u003c");
-  const env = resolveEnvelopeSpec(theme, payload.envelopeThemeId);
+  const env = resolveEnvelopeSpec(
+    theme,
+    payload.envelopeThemeId,
+    payload.envelopeColorHex,
+    payload.waxSealColorHex,
+  );
+  const waxAppearance = buildWaxSealAppearance(env.sealHex);
+  const waxGlyphHtml = escapeHtml(
+    resolveWaxSealGlyph(payload.waxSealIcon, payload.recipient),
+  );
+  const safeTextColor =
+    payload.textColorHex && /^#[0-9a-fA-F]{6}$/.test(payload.textColorHex)
+      ? payload.textColorHex
+      : null;
   const envRecipientHtml = payload.recipient.trim()
     ? `For ${escapeHtml(payload.recipient.trim())}`
     : "For Someone Special";
@@ -431,7 +492,7 @@ export function buildOfflineHtmlString(
     font-size: ${typo.leftNote};
     line-height: 1.6;
     text-align: ${payload.leftNoteAlign === "center" ? "center" : "left"};
-    color: rgba(62, 48, 38, 0.92);
+    color: ${safeTextColor ?? "rgba(62, 48, 38, 0.92)"};
     word-break: break-word;
   }
   .panel-front, .panel-back {
@@ -507,13 +568,9 @@ export function buildOfflineHtmlString(
     width: 36px;
     height: 36px;
     border-radius: 999px;
-    border: 2px solid ${escapeHtml(theme.palette.goldFoil || "#E2C378")};
-    background: ${
-      env.sealHex === "#DC2626"
-        ? "radial-gradient(circle at 32% 30%, #DC2626 0%, #991B1B 62%, #691010 100%)"
-        : `radial-gradient(circle at 32% 30%, ${escapeHtml(env.sealHex)} 0%, ${escapeHtml(env.flapColorHex)} 100%)`
-    };
-    color: #FEF3C7;
+    border: 2px solid ${escapeHtml(waxAppearance.borderColor)};
+    background: ${escapeHtml(waxAppearance.background)};
+    color: ${escapeHtml(waxAppearance.textColor)};
     font-size: 13px;
     font-weight: 700;
     display: flex;
@@ -549,14 +606,34 @@ export function buildOfflineHtmlString(
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 24px;
+    bottom: 6.8%;
+    z-index: 20;
     text-align: center;
     font-family: "New York", Georgia, serif;
-    font-size: 11px;
+    font-size: 3.3cqw;
+    font-weight: 500;
     letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: rgba(124, 101, 82, 0.85);
+    color: ${
+      isLightHexColor(theme.palette.paperBg)
+        ? theme.palette.inkPrimary
+        : "rgba(255, 255, 255, 0.92)"
+    };
+    ${
+      isLightHexColor(theme.palette.paperBg)
+        ? "opacity: 0.88;"
+        : "text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);"
+    }
     pointer-events: none;
+  }
+  .cover-recipient-pill {
+    display: inline-block;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.35);
+    padding: 2px 10px;
+    color: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
   }
   .sheen {
     position: absolute;
@@ -601,28 +678,30 @@ export function buildOfflineHtmlString(
     font-size: ${typo.recipient};
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: #7C6552;
+    color: ${safeTextColor ?? "#7C6552"};
+    ${safeTextColor ? "opacity: 0.82;" : ""}
   }
   .headline {
     margin: 0;
     font-family: inherit;
     font-size: ${typo.headline};
     font-weight: 400;
-    color: ${theme.palette.inkPrimary};
+    color: ${safeTextColor ?? theme.palette.inkPrimary};
   }
   .body-copy {
     margin: 0;
     font-family: inherit;
     font-size: ${typo.body};
     line-height: 1.58;
-    color: rgba(74, 59, 49, 0.92);
+    color: ${safeTextColor ?? "rgba(74, 59, 49, 0.92)"};
   }
   .signature {
     margin: 2px 0 0;
     font-family: inherit;
     font-size: ${typo.signature};
     font-style: italic;
-    color: #6B5443;
+    color: ${safeTextColor ?? "#6B5443"};
+    ${safeTextColor ? "opacity: 0.9;" : ""}
   }
   .ornament {
     display: flex;
@@ -919,7 +998,7 @@ ${
           <path d="M 14 10 L 210 284 L 406 10" fill="none" stroke="#E2C378" stroke-width="1.2" stroke-dasharray="3 4" opacity="0.55" />
         </svg>
         <button type="button" class="env-seal-btn" id="envSealBtn" aria-label="Break wax seal and open envelope">
-          <span class="wax-circle" style="width:44px;height:44px;font-size:15px;">✦</span>
+          <span class="wax-circle" style="width:44px;height:44px;font-size:15px;">${waxGlyphHtml}</span>
         </button>
       </div>
       <div class="env-flap-back"></div>
@@ -934,22 +1013,23 @@ ${
       <div class="half-leaf half-left" id="leftHalf">
         <div class="panel panel-inside-left face-front">
           <div class="inner-frame"></div>
-          <div class="postcard-mark">✦ Sent With Warmth</div>
+          ${hasLeftNote ? "" : '<div class="postcard-mark">✦ Sent With Warmth</div>'}
           ${leftNoteHtml}
           ${leftInkSvg}
           ${renderStaticStickersHtml(payload.stickers, "left")}
           <div class="spine-crease-left" id="creaseLeft"></div>
         </div>
         <div class="panel panel-front face-back" style="overflow:visible">
-          <div style="position:relative;width:100%;height:100%;border-radius:18px;overflow:hidden;">
+          <div style="position:relative;width:100%;height:100%;border-radius:18px;overflow:hidden;container-type:inline-size;">
             ${coverBaseMarkup}
             <svg viewBox="0 0 ${CARD_VIEWBOX_WIDTH} ${CARD_VIEWBOX_HEIGHT}">${interactiveBulbsSvg}</svg>
             ${renderStaticStickersHtml(payload.stickers, "front")}
+            ${coverTextHtml}
             ${coverRecipientHtml}
             <div class="sheen" id="sheen"></div>
           </div>
           <button type="button" class="wax-seal" id="waxSeal" aria-label="Unseal and open greeting card">
-            <span class="wax-circle">✦</span>
+            <span class="wax-circle">${waxGlyphHtml}</span>
             <span class="wax-pill">Open</span>
           </button>
         </div>
@@ -962,7 +1042,7 @@ ${
             <div class="motif">${motifSvg}</div>
             <div class="greeting-block">
               ${recipientHtml}
-              <h2 class="headline">${headlineHtml}</h2>
+              ${headlineHtml}
               <p class="body-copy">${bodyHtml}</p>
               ${signatureHtml}
             </div>
