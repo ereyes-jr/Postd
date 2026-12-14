@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   BookOpen,
   BookMarked,
+  Download,
   FileText,
   Globe,
   Link2,
@@ -13,7 +14,6 @@ import {
   PenTool,
   RotateCcw,
   Send,
-  Share2,
   Volume2,
   VolumeX,
   ZoomIn,
@@ -255,16 +255,16 @@ export function FloatingDock({
               data-floating-send-btn="true"
               aria-expanded={exportMenuOpen}
               aria-haspopup="menu"
-              aria-label={hasShareLinkOption ? "Send or save card" : "Share or save card"}
+              aria-label={hasShareLinkOption ? "Send or save card" : "Save card"}
               onClick={() => setExportMenuOpen((v) => !v)}
               className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-amber-500/18 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-500/28 active:scale-[0.98] min-[360px]:gap-1.5 min-[360px]:px-3 sm:px-3.5 sm:py-2 sm:text-xs dark:text-amber-300"
             >
               {hasShareLinkOption ? (
                 <Send className="h-3.5 w-3.5" />
               ) : (
-                <Share2 className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5" />
               )}
-              <span>{hasShareLinkOption ? "Send" : "Share"}</span>
+              <span>{hasShareLinkOption ? "Send" : "Save"}</span>
             </button>
 
             {exportMenuOpen && (
